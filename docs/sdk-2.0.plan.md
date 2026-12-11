@@ -18,7 +18,7 @@ For an AI coding assistant or a developer working in `/Users/vioreldram/Work/pre
 | Phase | Status |
 |---|---|
 | v0 Preconditions and branch | Done |
-| v1 Test suite, the fake, guard tests | Not started |
+| v1 Test suite, the fake, guard tests | Done |
 | v2 Requests with fetch, PrevioletError | Not started |
 | v3 One state per instance, no secrets in logs | Not started |
 | v4 Types, package, README, build | Not started |
@@ -464,16 +464,24 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 
 | Phase | Commit | Notes |
 |---|---|---|
-| v0 | (this commit) | Branch `v2` made from `async-variant` at `3490ca8`. `npm run build` (Node 24.2.0, npm 11.3.0) left `git status` clean apart from `docs/`: the committed `dist/` and `demo/previolet-sdk.js` are reproduced. One worktree, no other session working in this repository. |
+| v0 | `4c589cd` | Branch `v2` made from `async-variant` at `3490ca8`. `npm run build` (Node 24.2.0, npm 11.3.0) left `git status` clean apart from `docs/`: the committed `dist/` and `demo/previolet-sdk.js` are reproduced. One worktree, no other session working in this repository. |
+| v1 | (this commit) | `npm test`: `testing/test/fake.test.js` 21 passed, `test/guard.test.js` 10 passed, on the unchanged 1.x source. `npm run build` passed; `dist/` changed only in the bundled copy of `package.json` (new `test` script and `vitest`), because `src/index.js` imports the whole `package.json`. |
 
 ### Differences from this plan
 
 | Phase | Difference | Reason |
 |---|---|---|
 | v0 | None. | |
+| v1 | `npm install` put `vitest` 3.2.7 in the lock and npm 11 rewrote `package-lock.json` from lockfile version 1 to 3. `package.json` keeps the plan's range `^3.2.0`. | npm 11 always writes version 3. |
+| v1 | Added `testing/package.json` with `{ "type": "module" }`. | The fake is ES modules and the root package has no `"type"`; without it Node would read `testing/*.js` as CommonJS (Node 18) or warn while guessing (Node 22+). |
+| v1 | The guard tests' database and function calls use an instance with `tokenOverride`; the sign-in tests (login and logout, PIN, wrong password) use the `window` stub, loaded after `vi.resetModules()`. | In 1.x, instances in Node share one stored token, so plain instances would leak state between tests; `$window` is chosen when the module loads. |
+| v1 | The fake does not serve `DELETE /__/token` or `/__/function/*` (it answers error 17), so those two tests give the answer with `fake.fail({ path, body: { result } })`. | The fake does not imitate them (its README says so); the fake itself is unchanged. |
+| v1 | `testing/README.md` keeps its heading `previolet-fake`; the install section and the two import lines use `previolet/testing` and `previolet/testing/node`. | Only the install section was asked for; the imports would otherwise be wrong. |
 
 ### Live runs
 
 | Phase | What ran | Result | Cost |
 |---|---|---|---|
 | v0 | `npm run build` | `dist/` unchanged | none |
+| v1 | `npm install --save-dev vitest@^3.2.0` | vitest 3.2.7 installed | npm registry download |
+| v1 | `npm test && npm run build` | 31 tests passed; build passed | none |

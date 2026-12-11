@@ -2522,7 +2522,8 @@ var PrevioletSDK = (function (exports) {
   var unpkg$1 = "dist/previolet-sdk.min.js";
   var scripts$1 = {
   	dev: "cross-env NODE_ENV=development webpack-dev-server --open --host 0.0.0.0 --config ./webpack.config.js",
-  	build: "rollup --config"
+  	build: "rollup --config",
+  	test: "vitest run"
   };
   var keywords$1 = [
   	"previolet",
@@ -2555,6 +2556,7 @@ var PrevioletSDK = (function (exports) {
   	"rollup-plugin-node-polyfills": "^0.2.1",
   	"rollup-plugin-terser": "^6.1.0",
   	"supports-color": "^7.2.0",
+  	vitest: "^3.2.0",
   	webpack: "^4.44.2",
   	"webpack-cli": "^3.3.12",
   	"webpack-dev-server": "^3.11.0"
