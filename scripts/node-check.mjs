@@ -1,7 +1,7 @@
 // §2 of docs/sdk-2.0.plan.md: the built SDK against the fake over HTTP, in plain Node, with no adapter option.
 import { createRequire } from 'node:module'
 import { inspect } from 'node:util'
-import { startFakePreviolet } from '../testing/node.js'
+import { startFakePreviolet } from 'previolet/testing/node'
 
 const require = createRequire(import.meta.url)
 const PrevioletSDK = require('../dist/previolet-sdk.js').default

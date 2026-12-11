@@ -21,7 +21,7 @@ For an AI coding assistant or a developer working in `/Users/vioreldram/Work/pre
 | v1 Test suite, the fake, guard tests | Done |
 | v2 Requests with fetch, PrevioletError | Done |
 | v3 One state per instance, no secrets in logs | Done |
-| v4 Types, package, README, build | Not started |
+| v4 Types, package, README, build | Done |
 | v5 Check against staging (with the user) | Not started |
 | v6 Release (with the user) | Not started |
 
@@ -467,7 +467,8 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 | v0 | `4c589cd` | Branch `v2` made from `async-variant` at `3490ca8`. `npm run build` (Node 24.2.0, npm 11.3.0) left `git status` clean apart from `docs/`: the committed `dist/` and `demo/previolet-sdk.js` are reproduced. One worktree, no other session working in this repository. |
 | v1 | `2709961` | `npm test`: `testing/test/fake.test.js` 21 passed, `test/guard.test.js` 10 passed, on the unchanged 1.x source. `npm run build` passed; `dist/` changed only in the bundled copy of `package.json` (new `test` script and `vitest`), because `src/index.js` imports the whole `package.json`. |
 | v2 | `84f17ad` | `npm test`: 52 passed (fake 21, guard 10 with only the adapter swapped for `fetch: fake.fetch`, http 21). Every row of the §5 `request` table and all 5 query strings came out as listed. `grep -rn "axios" src package.json` finds nothing; no built file contains `axios`; `dist/previolet-sdk.min.js` went from 50852 to 32082 bytes. §2 step 1 walked: `request: ok`, `wrong password: refused 332`, `expired: isAuthExpired true`. |
-| v3 | (this commit) | `npm test`: 65 passed (fake 21, guard 10 unchanged, http 21, state 11, logs 2). The logs test was checked to fail when "Saving token" printed the token again. `grep -n "localStorage\|sessionStorage" src/globals.js` finds nothing. §2 steps 1-2 walked: the three step 1 lines, then `instances: a=a@example.test b=b@example.test fresh=(not signed in)` and `logged token: no`. |
+| v3 | `8b504ba` | `npm test`: 65 passed (fake 21, guard 10 unchanged, http 21, state 11, logs 2). The logs test was checked to fail when "Saving token" printed the token again. `grep -n "localStorage\|sessionStorage" src/globals.js` finds nothing. §2 steps 1-2 walked: the three step 1 lines, then `instances: a=a@example.test b=b@example.test fresh=(not signed in)` and `logged token: no`. |
+| v4 | (this commit) | `npm test`: 67 passed (6 files; `test/package.test.js` added). `npm run build` passed, and `git status` was clean after it; `grep -n "from 'node:\|require(" dist/previolet-sdk.es2015.js dist/previolet-sdk.mjs` finds nothing; §6 items 4 and 6 find nothing. §2 steps 1-2 walked again (same five lines, fake imported as `previolet/testing/node`). §2 step 3 walked: `npm pack`, offline install in a scratch folder, `function function`; `tar tzf` shows `dist/` (7 files), `testing/` (without `test/`), `index.d.ts`, `index.d.mts`, `README.md`, `LICENSE`, `package.json`, and no `src/` or tests. `import` and `require` of `previolet` and `previolet/testing` checked on Node 18.18.0, 20.11.0, 22.13.1 and 24.21.0. `test/types.test-d.ts` compiles with `tsc --noEmit --strict` (TypeScript 5.9.3), and also with `--moduleResolution bundler` and, as an `.mts` file, `nodenext`. |
 
 ### Differences from this plan
 
@@ -494,6 +495,14 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 | v3 | The static calls throw `Error('email required')` / `Error('pin required')` for a missing value, as the instance methods do; `sendLoginPin` returns `{ emailSent: Boolean(...) }`. | Not specified. |
 | v3 | `state.test.js`'s bucket case uses `bucket().select(1).add(...)`. | `bucket()` takes no argument; the bucket is chosen with `select`. |
 | v3 | `state.test.js` and `logs.test.js` use fake-only passwords and a fake PIN string (`pin` option of the fake) so a 4-digit PIN cannot match a timestamp by chance. | Determinism. |
+| v4 | Rollup also writes `dist/previolet-sdk.mjs` (the same ES build as `dist/previolet-sdk.es2015.js`, which stays), and `exports["."].import` points at it. | With `./dist/previolet-sdk.es2015.js`, `import P from 'previolet'` failed on Node 18.18.0 and 20.11.0 ("Named export ... not found. The requested module 'previolet' is a CommonJS module"): the package has no `"type"`, so Node reads that `.js` file as CommonJS. S2 promises Node 18 or later. |
+| v4 | `exports["."]` is `{ "import": { "types": "./index.d.mts", "default": "./dist/previolet-sdk.mjs" }, "require": { "types": "./index.d.ts", "default": "./dist/previolet-sdk.js" } }`; `index.d.mts` is a copy of `index.d.ts`, listed in `"files"`, and `test/package.test.js` fails if the two differ (it also checks every `exports` target exists). | With one `types` for both, TypeScript under `NodeNext` (what company-mcp uses, with `"type": "module"`) reads `index.d.ts` as CommonJS, so `new PrevioletSDK(...)` failed with "This expression is not constructable" (checked with TypeScript 5.9.3). |
+| v4 | `index.d.ts` starts with `/// <reference lib="es2018.asyncgenerator" />`, and `test/types.test-d.ts` with `/// <reference lib="es2018" />`. | The plan's `tsc` command has no tsconfig, so it targets ES5: `AsyncGenerator` (for `db().iterator()`) and `async` functions do not compile without them. |
+| v4 | The type check ran with an installed TypeScript 5.9.3 (`/Users/vioreldram/Work/cli/node_modules/typescript`, read only), not `npx -p typescript@5`, and in the scratch folder of §2 step 3, not in this repository. | `npx` would download TypeScript (no network allowed here; not in the npm cache). Without a tsconfig, `tsc` resolves modules the Node 10 way, which ignores `exports`, so `previolet` and `previolet/testing` resolve only where they are installed. |
+| v4 | §2 step 3's install ran as `npm install --offline` of the tarball plus `md5`, `charenc`, `crypt` and `is-buffer` packed from this repository's `node_modules`. | `md5`'s registry metadata was not in the npm cache, and no network was allowed. The tarball itself is installed as in the plan. |
+| v4 | `.npmignore` is `testing/.npmignore` (one line, `test`). | A root `.npmignore` does not override `"files"`; one in the subfolder does. |
+| v4 | `index.d.ts` also declares `getSelected`, `getRaw`, `getAll`, `serverInfo` and `iterator` on `db()`, `select` on `bucket()`, `updateOptions`, `resourcesToLoad`, `token`, and the `fallback` option. | They exist in `src/`; leaving them out would make working code fail to compile. `db().messages()` is not declared. |
+| v4 | The README intro now says "Node.js (18 or later)" and mentions servers. | Matches S2. |
 
 ### Live runs
 
@@ -504,3 +513,6 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 | v1 | `npm test && npm run build` | 31 tests passed; build passed | none |
 | v2 | `npm test && npm run build`; `node scripts/node-check.mjs` | 52 tests passed; build passed; §2 step 1 as expected | none |
 | v3 | `npm test && npm run build`; `node scripts/node-check.mjs` | 65 tests passed; build passed; §2 steps 1-2 as expected | none |
+| v4 | `npm test && npm run build`; `node scripts/node-check.mjs`; `npm pack`; offline install in a scratch folder; Node 18/20/22/24 import and require; `tsc` 5.9.3 | 67 tests passed; build passed; §2 steps 1-3 as expected | none |
+| v5 | Staging check | not run (with the user) | |
+| v6 | Release | not run (with the user) | |

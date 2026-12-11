@@ -56,6 +56,12 @@ const config = {
       // footer: 'export default PrevioletSDK;',
       exports: 'named'
     },
+    {
+      // The same ES module build, with an extension Node reads as ES module (package.json "exports" → "import").
+      file: 'dist/previolet-sdk.mjs',
+      format: 'es',
+      exports: 'named'
+    },
   ],
   plugins: [
     resolve({

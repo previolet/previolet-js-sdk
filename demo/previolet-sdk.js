@@ -1,5 +1,5 @@
 /**
- * Previolet Javascript SDK v1.1.7
+ * Previolet Javascript SDK v2.0.0
  * https://github.com/previolet/previolet-js-sdk
  * Released under the MIT License.
  */
@@ -324,7 +324,7 @@
     userStorage: 'user',
     debug: false,
     reqIndex: 1,
-    sdkVersion: '1.1.7',
+    sdkVersion: '2.0.0',
     appVersion: '-',
     defaultConfig: {},
     tokenOverride: false,
@@ -1205,11 +1205,36 @@
   }
 
   var name = "previolet";
-  var version = "1.1.7";
+  var version = "2.0.0";
   var description = "Previolet Javascript SDK";
   var main = "dist/previolet-sdk.js";
   var module = "dist/previolet-sdk.common.js";
   var unpkg = "dist/previolet-sdk.min.js";
+  var types = "index.d.ts";
+  var exports$1 = {
+  	".": {
+  		"import": {
+  			types: "./index.d.mts",
+  			"default": "./dist/previolet-sdk.mjs"
+  		},
+  		require: {
+  			types: "./index.d.ts",
+  			"default": "./dist/previolet-sdk.js"
+  		}
+  	},
+  	"./testing": {
+  		types: "./testing/index.d.ts",
+  		"default": "./testing/index.js"
+  	},
+  	"./testing/node": {
+  		types: "./testing/node.d.ts",
+  		"default": "./testing/node.js"
+  	},
+  	"./dist/*": "./dist/*"
+  };
+  var engines = {
+  	node: ">=18"
+  };
   var scripts = {
   	dev: "cross-env NODE_ENV=development webpack-dev-server --open --host 0.0.0.0 --config ./webpack.config.js",
   	build: "rollup --config",
@@ -1228,11 +1253,17 @@
   	url: "git+https://github.com/previolet/previolet-js-sdk.git"
   };
   var files = [
-  	"dist"
+  	"dist",
+  	"testing",
+  	"index.d.ts",
+  	"index.d.mts"
   ];
   var license = "MIT";
   var devDependencies = {
+  	"@babel/core": "^7.20.12",
   	"@babel/plugin-proposal-async-generator-functions": "^7.13.15",
+  	"@babel/plugin-proposal-object-rest-spread": "^7.13.8",
+  	"@rollup/plugin-babel": "^5.3.1",
   	"@rollup/plugin-commonjs": "^14.0.0",
   	"@rollup/plugin-json": "^4.1.0",
   	"@rollup/plugin-node-resolve": "^8.4.0",
@@ -1259,9 +1290,6 @@
   	"remote-config"
   ];
   var dependencies = {
-  	"@babel/core": "^7.20.12",
-  	"@babel/plugin-proposal-object-rest-spread": "^7.13.8",
-  	"@rollup/plugin-babel": "^5.3.1",
   	md5: "^2.3.0"
   };
   var bugs = {
@@ -1275,6 +1303,9 @@
   	main: main,
   	module: module,
   	unpkg: unpkg,
+  	types: types,
+  	exports: exports$1,
+  	engines: engines,
   	scripts: scripts,
   	keywords: keywords,
   	author: author,
