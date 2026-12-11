@@ -45,7 +45,7 @@ export default class PrevioletSDK {
     if (options.tokenFallback && options.tokenFallback == prependFallback + 'token.guest %>') {
       if (options.fallback && options.fallback.tokenFallback) {
         if (options.debug) {
-          console.log('Using fallback tokenFallback', options.fallback.tokenFallback)
+          console.log('Using fallback tokenFallback')
         }
 
         options.tokenFallback = options.fallback.tokenFallback
@@ -61,7 +61,7 @@ export default class PrevioletSDK {
     if (options.tokenOverride && options.tokenOverride == prependFallback + 'token.guest %>') {
       if (options.fallback && options.fallback.tokenOverride) {
         if (options.debug) {
-          console.log('Using fallback tokenOverride', options.fallback.tokenOverride)
+          console.log('Using fallback tokenOverride')
         }
 
         options.tokenOverride = options.fallback.tokenOverride
@@ -75,11 +75,14 @@ export default class PrevioletSDK {
     }
 
     if (options.instance == prependFallback + 'options.instance %>') {
-      const envSource = process.env.PREVIOLET_INSTANCE || process.env.VUE_APP_PREVIOLET_INSTANCE
-      if (process && process.env && envSource) {
-        console.log('Using environment variable as instance', envSource)
+      const env = typeof process !== 'undefined' && process && process.env ? process.env : {}
+      const envSource = env.PREVIOLET_INSTANCE || env.VUE_APP_PREVIOLET_INSTANCE
+      if (envSource) {
+        if (options.debug) {
+          console.log('Using environment variable as instance')
+        }
         options.instance = envSource
-      } else {
+      } else if (options.debug) {
         console.log('PREVIOLET_INSTANCE or VUE_APP_PREVIOLET_INSTANCE environment variable not found')
       }
     }
@@ -179,7 +182,7 @@ export default class PrevioletSDK {
           }
 
           if (vm.options.debug) {
-            console.log('Logging In with username and password', name, challenge)
+            console.log('Logging in')
           }
 
           const data = JSON.stringify({
@@ -201,6 +204,11 @@ export default class PrevioletSDK {
               return ret.result
             }
 
+            if (vm.options.tokenOverride) {
+              // Stateless: the token is not kept here, the caller keeps it.
+              return ret.result
+            }
+
             ret = vm.onAuthDataCallback(ret)
             vm.__loadAuthenticationDataFromResponse(ret)
 
@@ -217,7 +225,7 @@ export default class PrevioletSDK {
           this.lastAccessToken = access_token
 
           if (this.options.debug) {
-            console.log('Logging In with identity provider:', provider, access_token)
+            console.log('Logging in with identity provider', provider)
           }
 
           const params = {
@@ -406,7 +414,7 @@ export default class PrevioletSDK {
 
             if (vm.options.debug) {
               if (current_user && current_token) {
-                console.log('User is logged in', current_user)
+                console.log('User is logged in')
               } else {
                 console.log('User is not logged in')
               }
@@ -453,7 +461,10 @@ export default class PrevioletSDK {
           }
 
           token = value
-          vm.storageApi.setItem(options.tokenName, token)
+
+          if (! vm.options.tokenOverride) {
+            vm.storageApi.setItem(options.tokenName, token)
+          }
         }
       },
 
@@ -470,7 +481,7 @@ export default class PrevioletSDK {
         set(value) {
           currentApp = value
 
-          if (vm.initialSetupCompleted) {
+          if (vm.initialSetupCompleted && ! vm.options.tokenOverride) {
             vm.storageApi.setItem(options.applicationStorage, storageEncode(value, options.localStorageEncode))
           }
         }
@@ -483,7 +494,7 @@ export default class PrevioletSDK {
         set(value) {
           currentUser = value
 
-          if (vm.initialSetupCompleted) {
+          if (vm.initialSetupCompleted && ! vm.options.tokenOverride) {
             vm.storageApi.setItem(options.userStorage, storageEncode(value, options.localStorageEncode))
           }
         }
@@ -503,7 +514,10 @@ export default class PrevioletSDK {
           if (value) {
             value.ts = value.ts || Date.now()
             value.rnd = value.rnd || generateRandomNumber(100000, 999999)
-            vm.storageApi.setItem(options.browserIdentification, storageEncode(value, options.localStorageEncode))
+
+            if (! vm.options.tokenOverride) {
+              vm.storageApi.setItem(options.browserIdentification, storageEncode(value, options.localStorageEncode))
+            }
           }
         }
       },
@@ -558,6 +572,13 @@ export default class PrevioletSDK {
     }
 
     const fetchStoredResources = async (vm) => {
+      if (vm.options.tokenOverride) {
+        // Stateless: nothing is read from or written to storage.
+        vm.initialSetupCompleted = true
+        vm.browserIdentification = { ...baseline_identification }
+        return true
+      }
+
       let [ _token, _currentUser, _currentApp, _browserIdentification ] = await Promise.all(
         [ 
           vm.storageApi.getItem(vm.options.tokenName),
@@ -633,16 +654,20 @@ export default class PrevioletSDK {
     vm.options = Object.assign({}, vm.options, overrideOptions)
 
     if (vm.options.debug) {
-      console.log('Updated SDK Options', vm.options)
+      console.log('Updated SDK Options')
     }
   }
 
   __propagateUserState(userState) {
     const vm = this
 
+    if (vm.options.tokenOverride) {
+      return
+    }
+
     vm.changeHooks.forEach(func => {
       if (vm.options.debug) {
-        console.log('Triggering onAuthStateChanged callback', userState)
+        console.log('Triggering onAuthStateChanged callback')
       }
 
       func(userState)
@@ -650,9 +675,14 @@ export default class PrevioletSDK {
   }
 
   __loadAuthenticationDataFromResponse(ret) {
+    if (this.options.tokenOverride) {
+      // Stateless: a server keeps tokens itself.
+      return
+    }
+
     if (ret.result.token) {
       if (this.options.debug) {
-        console.log('Saving token', ret.result.token)
+        console.log('Saving token')
       }
 
       this.token = ret.result.token
@@ -660,7 +690,7 @@ export default class PrevioletSDK {
 
     if (ret.result.auth) {
       if (this.options.debug) {
-        console.log('Saving user details', ret.result.auth)
+        console.log('Saving user details')
       }
 
       this.currentUser = ret.result.auth
@@ -681,7 +711,7 @@ export default class PrevioletSDK {
         this.currentApp = ret.result.data[this.options.instance].instance_data
 
         if (this.options.debug) {
-          console.log('Saving application details', this.currentApp)
+          console.log('Saving application details')
         }
       } else {
         if (this.options.debug) {
@@ -701,7 +731,7 @@ export default class PrevioletSDK {
       try {
         decodedData = storageDecode(encodedData, vm.options.localStorageEncode)
       } catch (e) {
-        console.log('Error decoding data', e)
+        console.log('Error decoding data')
       }
     }
 
@@ -711,7 +741,7 @@ export default class PrevioletSDK {
   __checkError (context, response) {
     if (response.error) {
       if (context.options.debug) {
-        console.log('%cBackend error details', 'color: #FF3333', response)
+        console.log('%cBackend error', 'color: #FF3333', response.error_code)
       }
 
       let logout_on_errors = [
@@ -721,7 +751,7 @@ export default class PrevioletSDK {
         apiErrors.INVALID_TOKEN,
       ]
 
-      if (response.error_code && logout_on_errors.indexOf(parseInt(response.error_code)) != -1) {
+      if (! context.options.tokenOverride && response.error_code && logout_on_errors.indexOf(parseInt(response.error_code)) != -1) {
         // If the user was logged in as guest, get another token. Nobody waits on these calls, so their failures are dropped.
         const userData = context.user().data
         if (userData && userData.guest) {
@@ -743,7 +773,7 @@ export default class PrevioletSDK {
     let endpoint = getBaseUrl(this.options, instance) + url
 
     if (this.options.debug) {
-      console.log(`> Request (${req_id})`, endpoint, options)
+      console.log(`> Request (${req_id})`, options.method, endpoint)
     }
 
     return request({
@@ -761,9 +791,61 @@ export default class PrevioletSDK {
       throw e
     })
   }
+
+  /** For servers: asks Previolet to e-mail a sign-in PIN. Returns { emailSent }. */
+  static async sendLoginPin({ instance, region, baseUrl, email, expireSeconds, fetch, timeoutMs } = {}) {
+    if (! email) {
+      throw new Error('email required')
+    }
+
+    const ret = await request({
+      url: getBaseUrl(staticOptions({ instance, region, baseUrl })) + '/__/auth',
+      method: 'POST',
+      body: { name: email, challenge: '_sendEmailPin', expire: expireSeconds || defaultOptions.userTokenExpiration },
+      timeoutMs: timeoutMs || defaultOptions.timeoutMs,
+      fetchImpl: fetch,
+    })
+
+    return { emailSent: !! (ret.result && ret.result.emailSent) }
+  }
+
+  /** For servers: signs in with an e-mailed PIN. Returns { token, userId, email, expire }; nothing is stored. */
+  static async loginWithPin({ instance, region, baseUrl, email, pin, expireSeconds, fetch, timeoutMs } = {}) {
+    if (! email) {
+      throw new Error('email required')
+    }
+
+    if (! pin) {
+      throw new Error('pin required')
+    }
+
+    const ret = await request({
+      url: getBaseUrl(staticOptions({ instance, region, baseUrl })) + '/__/auth',
+      method: 'POST',
+      body: { name: email, challenge: '_pin:' + pin, expire: expireSeconds || defaultOptions.userTokenExpiration },
+      timeoutMs: timeoutMs || defaultOptions.timeoutMs,
+      fetchImpl: fetch,
+    })
+
+    const result = ret.result || {}
+    const auth = result.auth || {}
+
+    return { token: result.token, userId: auth._id, email: auth.email, expire: result.expire }
+  }
 }
 
-$window.PrevioletSDK = PrevioletSDK
+function staticOptions({ instance, region, baseUrl }) {
+  return Object.assign({}, defaultOptions, {
+    instance,
+    region: region || defaultOptions.region,
+    baseUrl: baseUrl || defaultOptions.baseUrl,
+  })
+}
+
+// For <script> tags; only in a real browser.
+if (typeof window !== 'undefined') {
+  window.PrevioletSDK = PrevioletSDK
+}
 
 /*
 // UMD (Universal Module Definition)

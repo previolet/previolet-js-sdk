@@ -1,26 +1,30 @@
 import { $window } from './globals'
 import LocalStorage from './storage/local-storage'
 import AsyncLocalStorage from './storage/async-local-storage'
+import MemoryStorage from './storage/memory-storage'
 
 export default function StorageFactory(options) {
   if (null !== options.localStorageObject) {
     return options.localStorageObject
   }
 
-  if (options.debug && options.localStorageAsync) {
-    console.log('Using AsyncLocalStorage')
+  // An instance with tokenOverride keeps nothing between uses (one instance per user on a server).
+  if (options.tokenOverride) {
+    return new MemoryStorage()
   }
 
-  switch (options.storageType) {
-    case 'localStorage':
-      try {
-        $window.localStorage.setItem('testKey', 'test')
-        $window.localStorage.removeItem('testKey')
-        return options.localStorageAsync ? new AsyncLocalStorage(options.storageNamespace) : new LocalStorage(options.storageNamespace)
-      } catch(e) {}
+  if (options.storageType == 'localStorage') {
+    try {
+      $window.localStorage.setItem('testKey', 'test')
+      $window.localStorage.removeItem('testKey')
 
-    default:
+      if (options.debug && options.localStorageAsync) {
+        console.log('Using AsyncLocalStorage')
+      }
+
       return options.localStorageAsync ? new AsyncLocalStorage(options.storageNamespace) : new LocalStorage(options.storageNamespace)
-      break;
+    } catch(e) {}
   }
+
+  return new MemoryStorage()
 }

@@ -130,41 +130,11 @@ var PrevioletSDK = (function (exports) {
     return typeof key === "symbol" ? key : String(key);
   }
 
-  const fakeLocalStorageMap = {};
-  const fakeSessionStorageMap = {};
   const fakeWindow = {
-    btoa(a) {
-      return a;
-    },
-    atob(a) {
-      return a;
-    },
     setInterval() {},
     open() {},
     location: {
       origin: ''
-    },
-    localStorage: {
-      setItem(key, value) {
-        fakeLocalStorageMap[key] = value;
-      },
-      getItem(key) {
-        return fakeLocalStorageMap[key];
-      },
-      removeItem(key) {
-        delete fakeLocalStorageMap[key];
-      }
-    },
-    sessionStorage: {
-      setItem(key, value) {
-        fakeSessionStorageMap[key] = value;
-      },
-      getItem(key) {
-        return fakeSessionStorageMap[key];
-      },
-      removeItem(key) {
-        delete fakeSessionStorageMap[key];
-      }
     },
     isFakeWindow: true
   };
@@ -175,7 +145,7 @@ var PrevioletSDK = (function (exports) {
     platform: typeof __previoletNamespace !== 'undefined' ? 'psdk:' + __previoletNamespace : null,
     standalone: false
   };
-  const $window = typeof window !== 'undefined' && typeof window.btoa == 'function' && typeof window.atob == 'function' ? window : fakeWindow;
+  const $window = typeof window !== 'undefined' ? window : fakeWindow;
   const $navigator = typeof navigator !== 'undefined' ? navigator : fakeNavigator;
 
   function getBaseUrl(options, instance) {
@@ -213,14 +183,14 @@ var PrevioletSDK = (function (exports) {
     if (encodingType == 'json') {
       return JSON.stringify(value);
     } else {
-      return $window.btoa(unescape(encodeURIComponent(JSON.stringify(value))));
+      return globalThis.btoa(unescape(encodeURIComponent(JSON.stringify(value))));
     }
   }
   function storageDecode(value, encodingType) {
     if (encodingType == 'json') {
       return JSON.parse(value);
     } else {
-      return JSON.parse($window.atob(decodeURIComponent(escape(value))));
+      return JSON.parse(globalThis.atob(decodeURIComponent(escape(value))));
     }
   }
   function getDisplayMode() {
@@ -661,23 +631,39 @@ var PrevioletSDK = (function (exports) {
     }
   }
 
+  class MemoryStorage {
+    constructor() {
+      this.items = new Map();
+    }
+    async setItem(key, value) {
+      this.items.set(key, value);
+    }
+    async getItem(key) {
+      return this.items.has(key) ? this.items.get(key) : null;
+    }
+    async removeItem(key) {
+      this.items.delete(key);
+    }
+  }
+
   function StorageFactory(options) {
     if (null !== options.localStorageObject) {
       return options.localStorageObject;
     }
-    if (options.debug && options.localStorageAsync) {
-      console.log('Using AsyncLocalStorage');
+    if (options.tokenOverride) {
+      return new MemoryStorage();
     }
-    switch (options.storageType) {
-      case 'localStorage':
-        try {
-          $window.localStorage.setItem('testKey', 'test');
-          $window.localStorage.removeItem('testKey');
-          return options.localStorageAsync ? new AsyncLocalStorage(options.storageNamespace) : new LocalStorage(options.storageNamespace);
-        } catch (e) {}
-      default:
+    if (options.storageType == 'localStorage') {
+      try {
+        $window.localStorage.setItem('testKey', 'test');
+        $window.localStorage.removeItem('testKey');
+        if (options.debug && options.localStorageAsync) {
+          console.log('Using AsyncLocalStorage');
+        }
         return options.localStorageAsync ? new AsyncLocalStorage(options.storageNamespace) : new LocalStorage(options.storageNamespace);
+      } catch (e) {}
     }
+    return new MemoryStorage();
   }
 
   class Base {
@@ -694,7 +680,7 @@ var PrevioletSDK = (function (exports) {
         if (this.sdk.options.debug) ;
       } else {
         if (this.sdk.options.debug) {
-          console.log('Cannot add function to error chain, not a function', context, func);
+          console.log('Cannot add function to error chain, not a function');
         }
       }
       return this;
@@ -703,19 +689,19 @@ var PrevioletSDK = (function (exports) {
       var __token = null;
       if (this.sdk.token) {
         if (this.sdk.options.debug) {
-          console.log('Using stored token', this.sdk.token);
+          console.log('Using stored token');
         }
         __token = this.sdk.token;
       }
       if (!__token && this.sdk.options.tokenFallback) {
         if (this.sdk.options.debug) {
-          console.log('Token is now the fallback option', this.sdk.options.tokenFallback);
+          console.log('Token is now the fallback option');
         }
         __token = this.sdk.options.tokenFallback;
       }
       if (this.sdk.options.tokenOverride) {
         if (this.sdk.options.debug) {
-          console.log('Token is now the override option', this.sdk.options.tokenOverride);
+          console.log('Token is now the override option');
         }
         __token = this.sdk.options.tokenOverride;
       }
@@ -725,12 +711,12 @@ var PrevioletSDK = (function (exports) {
       let __token = this.__getTokenToUse();
       let __identification = this.sdk.browserIdentification;
       if (this.sdk.options.debug) {
-        console.log('Using Identification', __identification);
+        console.log('Using Identification');
       }
       let endpoint = getBaseUrl(this.sdk.options) + url;
       let req_id = this.sdk.options.reqIndex++;
       if (this.sdk.options.debug) {
-        console.log(`> Request (${req_id}, ${__token}):`, endpoint, options);
+        console.log(`> Request (${req_id})`, options.method, endpoint);
       }
       return request({
         url: endpoint,
@@ -769,14 +755,14 @@ var PrevioletSDK = (function (exports) {
           this.errorChain.forEach(errorCallback => {
             if (errorCallback.func && typeof errorCallback.func == 'function') {
               if (this.sdk.options.debug) {
-                console.log('Propagating error', response);
+                console.log('Propagating error', response.error_code);
               }
               errorCallback.func(errorCallback.context, response);
             }
           });
         } else {
           if (this.sdk.options.debug) {
-            console.log('%cBackend error details', 'color: #FF3333', response);
+            console.log('%cBackend error', 'color: #FF3333', response.error_code);
           }
           throw response;
         }
@@ -1320,7 +1306,7 @@ var PrevioletSDK = (function (exports) {
       if (options.tokenFallback && options.tokenFallback == prependFallback + 'token.guest %>') {
         if (options.fallback && options.fallback.tokenFallback) {
           if (options.debug) {
-            console.log('Using fallback tokenFallback', options.fallback.tokenFallback);
+            console.log('Using fallback tokenFallback');
           }
           options.tokenFallback = options.fallback.tokenFallback;
         } else {
@@ -1333,7 +1319,7 @@ var PrevioletSDK = (function (exports) {
       if (options.tokenOverride && options.tokenOverride == prependFallback + 'token.guest %>') {
         if (options.fallback && options.fallback.tokenOverride) {
           if (options.debug) {
-            console.log('Using fallback tokenOverride', options.fallback.tokenOverride);
+            console.log('Using fallback tokenOverride');
           }
           options.tokenOverride = options.fallback.tokenOverride;
         } else {
@@ -1344,11 +1330,14 @@ var PrevioletSDK = (function (exports) {
         }
       }
       if (options.instance == prependFallback + 'options.instance %>') {
-        const envSource = process.env.PREVIOLET_INSTANCE || process.env.VUE_APP_PREVIOLET_INSTANCE;
-        if (process && process.env && envSource) {
-          console.log('Using environment variable as instance', envSource);
+        const env = typeof process !== 'undefined' && process && process.env ? process.env : {};
+        const envSource = env.PREVIOLET_INSTANCE || env.VUE_APP_PREVIOLET_INSTANCE;
+        if (envSource) {
+          if (options.debug) {
+            console.log('Using environment variable as instance');
+          }
           options.instance = envSource;
-        } else {
+        } else if (options.debug) {
           console.log('PREVIOLET_INSTANCE or VUE_APP_PREVIOLET_INSTANCE environment variable not found');
         }
       }
@@ -1421,7 +1410,7 @@ var PrevioletSDK = (function (exports) {
               return Promise.reject(new Error('password required'));
             }
             if (vm.options.debug) {
-              console.log('Logging In with username and password', name, challenge);
+              console.log('Logging in');
             }
             const data = JSON.stringify({
               name,
@@ -1437,6 +1426,9 @@ var PrevioletSDK = (function (exports) {
               if (ret && ret.result && ret.result.emailSent) {
                 return ret.result;
               }
+              if (vm.options.tokenOverride) {
+                return ret.result;
+              }
               ret = vm.onAuthDataCallback(ret);
               vm.__loadAuthenticationDataFromResponse(ret);
               if (null !== vm.currentUser) {
@@ -1449,7 +1441,7 @@ var PrevioletSDK = (function (exports) {
             access_token = access_token || this.lastAccessToken;
             this.lastAccessToken = access_token;
             if (this.options.debug) {
-              console.log('Logging In with identity provider:', provider, access_token);
+              console.log('Logging in with identity provider', provider);
             }
             const params = {
               access_token
@@ -1601,7 +1593,7 @@ var PrevioletSDK = (function (exports) {
               let current_token = vm.token;
               if (vm.options.debug) {
                 if (current_user && current_token) {
-                  console.log('User is logged in', current_user);
+                  console.log('User is logged in');
                 } else {
                   console.log('User is not logged in');
                 }
@@ -1640,7 +1632,9 @@ var PrevioletSDK = (function (exports) {
               return;
             }
             token = value;
-            vm.storageApi.setItem(options.tokenName, token);
+            if (!vm.options.tokenOverride) {
+              vm.storageApi.setItem(options.tokenName, token);
+            }
           }
         },
         headers: {
@@ -1654,7 +1648,7 @@ var PrevioletSDK = (function (exports) {
           },
           set(value) {
             currentApp = value;
-            if (vm.initialSetupCompleted) {
+            if (vm.initialSetupCompleted && !vm.options.tokenOverride) {
               vm.storageApi.setItem(options.applicationStorage, storageEncode(value, options.localStorageEncode));
             }
           }
@@ -1665,7 +1659,7 @@ var PrevioletSDK = (function (exports) {
           },
           set(value) {
             currentUser = value;
-            if (vm.initialSetupCompleted) {
+            if (vm.initialSetupCompleted && !vm.options.tokenOverride) {
               vm.storageApi.setItem(options.userStorage, storageEncode(value, options.localStorageEncode));
             }
           }
@@ -1682,7 +1676,9 @@ var PrevioletSDK = (function (exports) {
             if (value) {
               value.ts = value.ts || Date.now();
               value.rnd = value.rnd || generateRandomNumber(100000, 999999);
-              vm.storageApi.setItem(options.browserIdentification, storageEncode(value, options.localStorageEncode));
+              if (!vm.options.tokenOverride) {
+                vm.storageApi.setItem(options.browserIdentification, storageEncode(value, options.localStorageEncode));
+              }
             }
           }
         }
@@ -1727,6 +1723,11 @@ var PrevioletSDK = (function (exports) {
         };
       };
       const fetchStoredResources = async vm => {
+        if (vm.options.tokenOverride) {
+          vm.initialSetupCompleted = true;
+          vm.browserIdentification = _objectSpread2({}, baseline_identification);
+          return true;
+        }
         let [_token, _currentUser, _currentApp, _browserIdentification] = await Promise.all([vm.storageApi.getItem(vm.options.tokenName), vm.__storageGet(vm.options.userStorage), vm.__storageGet(vm.options.applicationStorage), vm.__storageGet(vm.options.browserIdentification)]);
         vm.token = _token;
         vm.currentUser = _currentUser;
@@ -1778,28 +1779,34 @@ var PrevioletSDK = (function (exports) {
       const vm = this;
       vm.options = Object.assign({}, vm.options, overrideOptions);
       if (vm.options.debug) {
-        console.log('Updated SDK Options', vm.options);
+        console.log('Updated SDK Options');
       }
     }
     __propagateUserState(userState) {
       const vm = this;
+      if (vm.options.tokenOverride) {
+        return;
+      }
       vm.changeHooks.forEach(func => {
         if (vm.options.debug) {
-          console.log('Triggering onAuthStateChanged callback', userState);
+          console.log('Triggering onAuthStateChanged callback');
         }
         func(userState);
       });
     }
     __loadAuthenticationDataFromResponse(ret) {
+      if (this.options.tokenOverride) {
+        return;
+      }
       if (ret.result.token) {
         if (this.options.debug) {
-          console.log('Saving token', ret.result.token);
+          console.log('Saving token');
         }
         this.token = ret.result.token;
       }
       if (ret.result.auth) {
         if (this.options.debug) {
-          console.log('Saving user details', ret.result.auth);
+          console.log('Saving user details');
         }
         this.currentUser = ret.result.auth;
       } else {
@@ -1816,7 +1823,7 @@ var PrevioletSDK = (function (exports) {
         if (ret.result.data[this.options.instance] && ret.result.data[this.options.instance].instance_data) {
           this.currentApp = ret.result.data[this.options.instance].instance_data;
           if (this.options.debug) {
-            console.log('Saving application details', this.currentApp);
+            console.log('Saving application details');
           }
         } else {
           if (this.options.debug) {
@@ -1833,7 +1840,7 @@ var PrevioletSDK = (function (exports) {
         try {
           decodedData = storageDecode(encodedData, vm.options.localStorageEncode);
         } catch (e) {
-          console.log('Error decoding data', e);
+          console.log('Error decoding data');
         }
       }
       return Promise.resolve(decodedData);
@@ -1841,10 +1848,10 @@ var PrevioletSDK = (function (exports) {
     __checkError(context, response) {
       if (response.error) {
         if (context.options.debug) {
-          console.log('%cBackend error details', 'color: #FF3333', response);
+          console.log('%cBackend error', 'color: #FF3333', response.error_code);
         }
         let logout_on_errors = [apiErrors.NO_TOKEN, apiErrors.TOKEN_DOESNT_MATCH_INSTANCE, apiErrors.TOKEN_EXPIRED, apiErrors.INVALID_TOKEN];
-        if (response.error_code && logout_on_errors.indexOf(parseInt(response.error_code)) != -1) {
+        if (!context.options.tokenOverride && response.error_code && logout_on_errors.indexOf(parseInt(response.error_code)) != -1) {
           const userData = context.user().data;
           if (userData && userData.guest) {
             Promise.resolve(context.auth().loginAsGuest()).catch(() => {});
@@ -1861,7 +1868,7 @@ var PrevioletSDK = (function (exports) {
       let req_id = this.options.reqIndex++;
       let endpoint = getBaseUrl(this.options, instance) + url;
       if (this.options.debug) {
-        console.log(`> Request (${req_id})`, endpoint, options);
+        console.log(`> Request (${req_id})`, options.method, endpoint);
       }
       return request({
         url: endpoint,
@@ -1877,8 +1884,92 @@ var PrevioletSDK = (function (exports) {
         throw e;
       });
     }
+    static async sendLoginPin({
+      instance,
+      region,
+      baseUrl,
+      email,
+      expireSeconds,
+      fetch,
+      timeoutMs
+    } = {}) {
+      if (!email) {
+        throw new Error('email required');
+      }
+      const ret = await request({
+        url: getBaseUrl(staticOptions({
+          instance,
+          region,
+          baseUrl
+        })) + '/__/auth',
+        method: 'POST',
+        body: {
+          name: email,
+          challenge: '_sendEmailPin',
+          expire: expireSeconds || defaultOptions.userTokenExpiration
+        },
+        timeoutMs: timeoutMs || defaultOptions.timeoutMs,
+        fetchImpl: fetch
+      });
+      return {
+        emailSent: !!(ret.result && ret.result.emailSent)
+      };
+    }
+    static async loginWithPin({
+      instance,
+      region,
+      baseUrl,
+      email,
+      pin,
+      expireSeconds,
+      fetch,
+      timeoutMs
+    } = {}) {
+      if (!email) {
+        throw new Error('email required');
+      }
+      if (!pin) {
+        throw new Error('pin required');
+      }
+      const ret = await request({
+        url: getBaseUrl(staticOptions({
+          instance,
+          region,
+          baseUrl
+        })) + '/__/auth',
+        method: 'POST',
+        body: {
+          name: email,
+          challenge: '_pin:' + pin,
+          expire: expireSeconds || defaultOptions.userTokenExpiration
+        },
+        timeoutMs: timeoutMs || defaultOptions.timeoutMs,
+        fetchImpl: fetch
+      });
+      const result = ret.result || {};
+      const auth = result.auth || {};
+      return {
+        token: result.token,
+        userId: auth._id,
+        email: auth.email,
+        expire: result.expire
+      };
+    }
   }
-  $window.PrevioletSDK = PrevioletSDK;
+  function staticOptions({
+    instance,
+    region,
+    baseUrl
+  }) {
+    return Object.assign({}, defaultOptions, {
+      instance,
+      region: region || defaultOptions.region,
+      baseUrl: baseUrl || defaultOptions.baseUrl
+    });
+  }
+  if (typeof window !== 'undefined') {
+    window.PrevioletSDK = PrevioletSDK;
+  }
 
   exports.AUTH_EXPIRED_CODES = AUTH_EXPIRED_CODES;
   exports.PrevioletError = PrevioletError;

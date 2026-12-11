@@ -1,27 +1,13 @@
-const fakeLocalStorageMap = { }
-const fakeSessionStorageMap = { }
-
+// Outside a browser there is no storage here: each SDK instance gets its own MemoryStorage (see storage.js).
 const fakeDocument = {
   createElement() { },
 }
 
 const fakeWindow = {
-  btoa(a) { return a },
-  atob(a) { return a },
   setInterval() { },
   open() { },
   location: {
     origin: '',
-  },
-  localStorage: {
-    setItem(key, value) { fakeLocalStorageMap[key] = value },
-    getItem(key) { return fakeLocalStorageMap[key] },
-    removeItem(key) { delete fakeLocalStorageMap[key] },
-  },
-  sessionStorage: {
-    setItem(key, value) { fakeSessionStorageMap[key] = value },
-    getItem(key) { return fakeSessionStorageMap[key] },
-    removeItem(key) { delete fakeSessionStorageMap[key] },
   },
   isFakeWindow: true,
 }
@@ -35,5 +21,5 @@ const fakeNavigator = {
 }
 
 export const $document = typeof document !== 'undefined' ? document : fakeDocument
-export const $window = typeof window !== 'undefined' && typeof window.btoa == 'function' && typeof window.atob == 'function' ? window : fakeWindow
+export const $window = typeof window !== 'undefined' ? window : fakeWindow
 export const $navigator = typeof navigator !== 'undefined' ? navigator : fakeNavigator

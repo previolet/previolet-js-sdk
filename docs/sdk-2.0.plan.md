@@ -20,7 +20,7 @@ For an AI coding assistant or a developer working in `/Users/vioreldram/Work/pre
 | v0 Preconditions and branch | Done |
 | v1 Test suite, the fake, guard tests | Done |
 | v2 Requests with fetch, PrevioletError | Done |
-| v3 One state per instance, no secrets in logs | Not started |
+| v3 One state per instance, no secrets in logs | Done |
 | v4 Types, package, README, build | Not started |
 | v5 Check against staging (with the user) | Not started |
 | v6 Release (with the user) | Not started |
@@ -466,7 +466,8 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 |---|---|---|
 | v0 | `4c589cd` | Branch `v2` made from `async-variant` at `3490ca8`. `npm run build` (Node 24.2.0, npm 11.3.0) left `git status` clean apart from `docs/`: the committed `dist/` and `demo/previolet-sdk.js` are reproduced. One worktree, no other session working in this repository. |
 | v1 | `2709961` | `npm test`: `testing/test/fake.test.js` 21 passed, `test/guard.test.js` 10 passed, on the unchanged 1.x source. `npm run build` passed; `dist/` changed only in the bundled copy of `package.json` (new `test` script and `vitest`), because `src/index.js` imports the whole `package.json`. |
-| v2 | (this commit) | `npm test`: 52 passed (fake 21, guard 10 with only the adapter swapped for `fetch: fake.fetch`, http 21). Every row of the §5 `request` table and all 5 query strings came out as listed. `grep -rn "axios" src package.json` finds nothing; no built file contains `axios`; `dist/previolet-sdk.min.js` went from 50852 to 32082 bytes. §2 step 1 walked: `request: ok`, `wrong password: refused 332`, `expired: isAuthExpired true`. |
+| v2 | `84f17ad` | `npm test`: 52 passed (fake 21, guard 10 with only the adapter swapped for `fetch: fake.fetch`, http 21). Every row of the §5 `request` table and all 5 query strings came out as listed. `grep -rn "axios" src package.json` finds nothing; no built file contains `axios`; `dist/previolet-sdk.min.js` went from 50852 to 32082 bytes. §2 step 1 walked: `request: ok`, `wrong password: refused 332`, `expired: isAuthExpired true`. |
+| v3 | (this commit) | `npm test`: 65 passed (fake 21, guard 10 unchanged, http 21, state 11, logs 2). The logs test was checked to fail when "Saving token" printed the token again. `grep -n "localStorage\|sessionStorage" src/globals.js` finds nothing. §2 steps 1-2 walked: the three step 1 lines, then `instances: a=a@example.test b=b@example.test fresh=(not signed in)` and `logged token: no`. |
 
 ### Differences from this plan
 
@@ -477,6 +478,7 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 | v1 | Added `testing/package.json` with `{ "type": "module" }`. | The fake is ES modules and the root package has no `"type"`; without it Node would read `testing/*.js` as CommonJS (Node 18) or warn while guessing (Node 22+). |
 | v1 | The guard tests' database and function calls use an instance with `tokenOverride`; the sign-in tests (login and logout, PIN, wrong password) use the `window` stub, loaded after `vi.resetModules()`. | In 1.x, instances in Node share one stored token, so plain instances would leak state between tests; `$window` is chosen when the module loads. |
 | v1 | The fake does not serve `DELETE /__/token` or `/__/function/*` (it answers error 17), so those two tests give the answer with `fake.fail({ path, body: { result } })`. | The fake does not imitate them (its README says so); the fake itself is unchanged. |
+| v1 | `testing/README.md` keeps its heading `previolet-fake`; the install section and the two import lines use `previolet/testing` and `previolet/testing/node`. | Only the install section was asked for; the imports would otherwise be wrong. |
 | v2 | `src/http.js` is as written in Step 2.1 except one comment: "axios 0.21's buildURL" became "buildURL of the HTTP library 1.x used (version 0.21)". | v2's "Done when" and §6 item 4 require `grep -rn "axios" src` to find nothing, comments included. |
 | v2 | `PrevioletSDK.__call` sends no `Authorization` or `Identification` header. | 1.x sent only `getDefaultHeaders()` there, which was always empty; sign-in, guest and logout requests did not carry them. |
 | v2 | `logout` and `loginAsGuest` pass `checkError: false` to `PrevioletSDK.__call`; `loginAsGuest` turns a refused answer back into the 1.x path (`if (ret.error_code) logout()`). | In 1.x neither ran `__checkError` on its answer; running it would let a failed guest login call `loginAsGuest` again. A refused logout now rejects (S3). |
@@ -484,7 +486,14 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 | v2 | `src/apis/trace.js` reads `$window.location` instead of `window.location`. | In Node `window` does not exist, so `trace().add()` threw a `ReferenceError` before reaching `request()` (S11). |
 | v2 | `index.js` also exports `AUTH_EXPIRED_CODES`. | Step 4.1 declares it in `index.d.ts`. |
 | v2 | `scripts/node-check.mjs` imports the fake as `../testing/node.js`. | `previolet/testing/node` resolves only once v4 adds the `exports` map; v4 switches it. |
-| v1 | `testing/README.md` keeps its heading `previolet-fake`; the install section and the two import lines use `previolet/testing` and `previolet/testing/node`. | Only the install section was asked for; the imports would otherwise be wrong. |
+| v3 | `fakeWindow` also keeps `isFakeWindow: true`. | Harmless marker, not storage; Step 3.1 did not mention it. |
+| v3 | A `tokenOverride` instance also skips the storage writes of the `currentUser`, `currentApp` and `browserIdentification` setters, and `__loadAuthenticationDataFromResponse` returns at once (instead of every call site skipping it). On such an instance `loginWithUsernameAndPassword` (and so the PIN calls) returns the whole `result`, with `token`; on other instances it still returns `result.data`. | S7 says it writes nothing to storage; the state test checks `setItem`, `removeItem` and `getItem` are never called on the spy. "Return the server's result" in Step 3.2. |
+| v3 | `onAuthStateChanged(callback)` on a `tokenOverride` instance still answers the registration once with `false`; later changes are never sent. | That answer is the method's own return, not a state change. |
+| v3 | Both environment-instance messages are now debug-only ("not found" too), and print no value. | Step 3.3 removes the non-debug log; the "not found" one was non-debug as well. |
+| v3 | Besides the list in Step 3.3, these debug logs now print the event only: "Using fallback tokenFallback", "Using fallback tokenOverride" (they printed the token), "Cannot add function to error chain" (it printed the SDK, whose options hold the token), "User is logged in", "Triggering onAuthStateChanged callback", "Saving application details", and "Backend error details" / "Propagating error" (now "Backend error" with `error_code`). | The rule of Step 3.3: no token, user record or response in a log. |
+| v3 | The static calls throw `Error('email required')` / `Error('pin required')` for a missing value, as the instance methods do; `sendLoginPin` returns `{ emailSent: Boolean(...) }`. | Not specified. |
+| v3 | `state.test.js`'s bucket case uses `bucket().select(1).add(...)`. | `bucket()` takes no argument; the bucket is chosen with `select`. |
+| v3 | `state.test.js` and `logs.test.js` use fake-only passwords and a fake PIN string (`pin` option of the fake) so a 4-digit PIN cannot match a timestamp by chance. | Determinism. |
 
 ### Live runs
 
@@ -494,3 +503,4 @@ Query strings that must equal axios 0.21.4's `buildURL` (checked on 2026-12-11):
 | v1 | `npm install --save-dev vitest@^3.2.0` | vitest 3.2.7 installed | npm registry download |
 | v1 | `npm test && npm run build` | 31 tests passed; build passed | none |
 | v2 | `npm test && npm run build`; `node scripts/node-check.mjs` | 52 tests passed; build passed; §2 step 1 as expected | none |
+| v3 | `npm test && npm run build`; `node scripts/node-check.mjs` | 65 tests passed; build passed; §2 steps 1-2 as expected | none |

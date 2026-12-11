@@ -19,7 +19,7 @@ export default class Base {
       }
     } else {
       if (this.sdk.options.debug) {
-        console.log('Cannot add function to error chain, not a function', context, func)
+        console.log('Cannot add function to error chain, not a function')
       }
     }
 
@@ -31,21 +31,21 @@ export default class Base {
 
     if (this.sdk.token) {
       if (this.sdk.options.debug) {
-        console.log('Using stored token', this.sdk.token)
+        console.log('Using stored token')
       }
       __token = this.sdk.token
     }
 
     if (! __token && this.sdk.options.tokenFallback) {
       if (this.sdk.options.debug) {
-        console.log('Token is now the fallback option', this.sdk.options.tokenFallback)
+        console.log('Token is now the fallback option')
       }
       __token = this.sdk.options.tokenFallback
     }
 
     if (this.sdk.options.tokenOverride) {
       if (this.sdk.options.debug) {
-        console.log('Token is now the override option', this.sdk.options.tokenOverride)
+        console.log('Token is now the override option')
       }
       __token = this.sdk.options.tokenOverride
     }
@@ -58,14 +58,14 @@ export default class Base {
     let __identification = this.sdk.browserIdentification
 
     if (this.sdk.options.debug) {
-      console.log('Using Identification', __identification)
+      console.log('Using Identification')
     }
 
     let endpoint = getBaseUrl(this.sdk.options) + url
     let req_id = this.sdk.options.reqIndex ++
 
     if (this.sdk.options.debug) {
-      console.log(`> Request (${req_id}, ${__token}):`, endpoint, options)
+      console.log(`> Request (${req_id})`, options.method, endpoint)
     }
 
     return request({
@@ -112,7 +112,7 @@ export default class Base {
         this.errorChain.forEach(errorCallback => {
           if (errorCallback.func && typeof errorCallback.func == 'function') {
             if (this.sdk.options.debug) {
-              console.log('Propagating error', response)
+              console.log('Propagating error', response.error_code)
             }
 
             errorCallback.func(errorCallback.context, response)
@@ -121,7 +121,7 @@ export default class Base {
       } else {
         // Looks like we're handling errors
         if (this.sdk.options.debug) {
-          console.log('%cBackend error details', 'color: #FF3333', response)
+          console.log('%cBackend error', 'color: #FF3333', response.error_code)
         }
 
         throw response

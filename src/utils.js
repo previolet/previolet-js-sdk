@@ -48,7 +48,7 @@ export function storageEncode(value, encodingType) {
   if (encodingType == 'json') {
     return JSON.stringify(value)
   } else {
-    return $window.btoa(unescape(encodeURIComponent(JSON.stringify(value))))
+    return globalThis.btoa(unescape(encodeURIComponent(JSON.stringify(value))))
   }
 }
 
@@ -56,7 +56,7 @@ export function storageDecode(value, encodingType) {
   if (encodingType == 'json') {
     return JSON.parse(value)
   } else {
-    return JSON.parse($window.atob(decodeURIComponent(escape(value))))
+    return JSON.parse(globalThis.atob(decodeURIComponent(escape(value))))
   }
 }
 
