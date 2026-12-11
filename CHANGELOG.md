@@ -2,6 +2,8 @@
 
 ## 2.0.1
 
+The first 2.x release on npm: it includes everything listed under 2.0.0 below, which was not published on its own.
+
 Bug fixes carried over from 1.x. Nothing changes for code that worked.
 
 - `getRemoteConfig()` returns the merged remote config; it always threw a `TypeError`.
