@@ -1,5 +1,5 @@
-import { getBaseUrl, generateRandomNumber, storageDecode, storageEncode, setAxiosDefaultAdapter, performRequest, getDisplayMode } from './utils'
-import fetchAdapter from './fetchAdapter'
+import { getBaseUrl, generateRandomNumber, storageDecode, storageEncode, getDisplayMode } from './utils'
+import { request, PrevioletError, isAuthExpired, AUTH_EXPIRED_CODES } from './http'
 import { $window, $navigator } from './globals'
 import defaultOptions from './options'
 import apiErrors from './errors'
@@ -11,6 +11,8 @@ import RemoteConfig from './apis/remote-config'
 import Bucket from './apis/bucket'
 import Trace from './apis/trace'
 import packageData from '../package.json'
+
+export { PrevioletError, isAuthExpired, AUTH_EXPIRED_CODES }
 
 export default class PrevioletSDK {
 	constructor (overrideOptions) {
@@ -82,22 +84,6 @@ export default class PrevioletSDK {
       }
     }
 
-    if (options.requestAdapterName == 'fetch') {
-      if (options.debug) {
-        console.log('Switching to fetch axios adapter')
-      }
-
-      setAxiosDefaultAdapter(fetchAdapter)
-    }
-
-    if (null !== options.xhrAdapter) {
-      if (options.debug) {
-        console.log('Switching to custom axios adapter')
-      }
-
-      setAxiosDefaultAdapter(options.xhrAdapter)
-    }
-
     let token = false
     let currentApp = null
     let currentUser = null
@@ -158,7 +144,8 @@ export default class PrevioletSDK {
 
           const options = {
             method: 'DELETE',
-            data
+            data,
+            checkError: false,
           }
 
           if (vm.options.debug) console.log('Logging Out')
@@ -372,10 +359,16 @@ export default class PrevioletSDK {
 
           const options = {
             method: 'POST',
-            data
+            data,
+            checkError: false,
           }
 
-          return vm.__call('/__/auth/guest', options).then(ret => {
+          return vm.__call('/__/auth/guest', options).catch(e => {
+            if (e instanceof PrevioletError && e.error_code) {
+              return e
+            }
+            throw e
+          }).then(ret => {
             if (ret.error_code) {
               vm.auth().logout()
               return
@@ -729,11 +722,12 @@ export default class PrevioletSDK {
       ]
 
       if (response.error_code && logout_on_errors.indexOf(parseInt(response.error_code)) != -1) {
-        // If the user was logged in as guest, get another token
-        if (context.user().data.guest) {
-          context.auth().loginAsGuest()
+        // If the user was logged in as guest, get another token. Nobody waits on these calls, so their failures are dropped.
+        const userData = context.user().data
+        if (userData && userData.guest) {
+          Promise.resolve(context.auth().loginAsGuest()).catch(() => {})
         } else {
-          context.auth().logout()
+          Promise.resolve(context.auth().logout()).catch(() => {})
         }
       }
 
@@ -744,7 +738,6 @@ export default class PrevioletSDK {
   __call(url, options, instance) {
     instance = instance || this.options.instance
     options = options || {}
-    options.headers = this.getDefaultHeaders()
 
     let req_id = this.options.reqIndex ++
     let endpoint = getBaseUrl(this.options, instance) + url
@@ -753,7 +746,20 @@ export default class PrevioletSDK {
       console.log(`> Request (${req_id})`, endpoint, options)
     }
 
-    return performRequest(endpoint, options)
+    return request({
+      url: endpoint,
+      method: options.method,
+      query: options.params,
+      body: options.data,
+      timeoutMs: this.options.timeoutMs,
+      fetchImpl: this.options.fetch,
+    }).catch(e => {
+      // Previolet answers errors with HTTP 200: the logout rule runs here, as it did on the answer in 1.x.
+      if (e instanceof PrevioletError && e.kind === 'refused' && options.checkError !== false) {
+        this.__checkError(this, e)
+      }
+      throw e
+    })
   }
 }
 

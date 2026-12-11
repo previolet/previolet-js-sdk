@@ -57,7 +57,6 @@
     "@babel/core": "^7.20.12",
     "@babel/plugin-proposal-object-rest-spread": "^7.13.8",
     "@rollup/plugin-babel": "^5.3.1",
-    "axios": "^0.21.4",
     "md5": "^2.3.0"
   },
   "bugs": {

@@ -1,4 +1,5 @@
 import Base from './base'
+import { $window } from '../globals'
 
 export default class Trace extends Base {
   constructor(sdk) {
@@ -17,8 +18,8 @@ export default class Trace extends Base {
       __identification,
     }
 
-    if (window.location && window.location.href) {
-      params.u = window.location.href
+    if ($window.location && $window.location.href) {
+      params.u = $window.location.href
     }
 
     const options = {

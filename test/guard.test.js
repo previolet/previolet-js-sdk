@@ -1,31 +1,14 @@
 // The 1.x behaviour that 2.0 keeps. These tests pass before and after v2-v3, with the same expected values.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import md5 from 'md5'
-import buildURL from 'axios/lib/helpers/buildURL'
-import settle from 'axios/lib/core/settle'
 import { createFakePreviolet } from '../testing/index.js'
 import PrevioletSDK from '../src/index.js'
 
 const ana = 'ana@example.test'
 const fake = createFakePreviolet({ users: [{ email: ana, password: 'pw-test' }] })
 
-// 1.x sends requests through axios: this adapter hands them to the fake. v2 deletes it and passes `fetch: fake.fetch`.
-function viaAxios(fetchImpl) {
-  return async config => {
-    const headers = {}
-    for (const [key, value] of Object.entries(config.headers || {})) {
-      if (value !== undefined && value !== null && value !== false) headers[key] = String(value)
-    }
-    const response = await fetchImpl(buildURL(config.url, config.params, config.paramsSerializer), {
-      method: config.method.toUpperCase(), headers, body: config.data,
-    })
-    const answer = { data: await response.text(), status: response.status, statusText: response.statusText, headers: {}, config, request: {} }
-    return new Promise((resolve, reject) => settle(resolve, reject, answer))
-  }
-}
-
 async function make(SDK, options = {}) {
-  const sdk = new SDK({ instance: 'cfake', baseUrl: fake.baseUrl, xhrAdapter: viaAxios(fake.fetch), ...options })
+  const sdk = new SDK({ instance: 'cfake', baseUrl: fake.baseUrl, fetch: fake.fetch, ...options })
   await sdk.resourcesToLoad
   return sdk
 }

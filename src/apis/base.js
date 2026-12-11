@@ -1,5 +1,5 @@
-import { getBaseUrl, getBaseBucketUrl, performRequest } from '../utils'
-import { $window, $document } from '../globals'
+import { getBaseUrl, getBaseBucketUrl } from '../utils'
+import { request, PrevioletError } from '../http'
 
 export default class Base {
   constructor(sdk) {
@@ -61,11 +61,6 @@ export default class Base {
       console.log('Using Identification', __identification)
     }
 
-    options.headers = Object.assign({}, {
-      'Authorization': __token,
-      'Identification': $window.btoa(JSON.stringify(__identification)),
-    })
-
     let endpoint = getBaseUrl(this.sdk.options) + url
     let req_id = this.sdk.options.reqIndex ++
 
@@ -73,7 +68,22 @@ export default class Base {
       console.log(`> Request (${req_id}, ${__token}):`, endpoint, options)
     }
 
-    return performRequest(endpoint, options)
+    return request({
+      url: endpoint,
+      method: options.method,
+      token: __token,
+      identification: globalThis.btoa(JSON.stringify(__identification)),
+      query: options.params,
+      body: options.data,
+      timeoutMs: this.sdk.options.timeoutMs,
+      fetchImpl: this.sdk.options.fetch,
+    }).catch(e => {
+      // Previolet answers errors with HTTP 200: the error chain (and its logout rule) runs here.
+      if (e instanceof PrevioletError && e.kind === 'refused') {
+        this.__checkError(this, e)
+      }
+      throw e
+    })
   }
 
   __call_log(bucket, options) {
@@ -84,9 +94,13 @@ export default class Base {
       console.log('> XHR Bucket Request (' + req_id + '): ', endpoint)
     }
 
-    return $axios(endpoint, options)
-    .catch(err => {
-      throw err
+    return request({
+      url: endpoint,
+      method: options.method,
+      query: options.params,
+      body: options.data,
+      timeoutMs: this.sdk.options.timeoutMs,
+      fetchImpl: this.sdk.options.fetch,
     })
   }
 

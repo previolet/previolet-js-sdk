@@ -1,5 +1,4 @@
 import { $window, $navigator } from './globals'
-import axios from 'axios'
 
 export function camelCase(name) {
   return name.replace(/([\:\-\_]+(.))/g, function (_, separator, letter, offset) {
@@ -69,30 +68,3 @@ export function getDisplayMode() {
   }
   return display
 }
-
-function performRequest(endpoint, options) {
-  options.responseType = 'json'
-
-  let req = axios(endpoint, options)
-    .then(ret => {
-      return ret.data
-    })
-    .catch(err => {
-      console.log(err)
-      throw err
-    })
-
-  return req
-}
-
-function setAxiosDefaultAdapter(newAdapter) {
-  // https://github.com/axios/axios/issues/456
-  // https://stackoverflow.com/questions/62194540/how-to-create-http-requests-with-axios-from-within-v8js
-  axios.defaults.adapter = newAdapter
-}
-
-if (typeof overrideAxiosDefaultAdapter !== 'undefined') {
-  setAxiosDefaultAdapter(overrideAxiosDefaultAdapter)
-}
-
-export { performRequest, setAxiosDefaultAdapter }

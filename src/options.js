@@ -16,10 +16,10 @@ export default {
   appVersion: '-',
   defaultConfig: {},
   tokenOverride: false,
-  xhrAdapter: null,
-  requestAdapterName: null,
   tokenFallback: false,
   localStorageObject: null,
   localStorageEncode: 'complex',
   localStorageAsync: true,
+  timeoutMs: 30000,
+  fetch: null,
 }
