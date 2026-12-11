@@ -10,7 +10,7 @@ For an AI coding assistant or a developer working in `/Users/vioreldram/Work/pre
 | Phase | Status |
 |---|---|
 | w0 Preconditions and branch | Done |
-| w1 Guard tests for every public call | Not started |
+| w1 Guard tests for every public call | Done |
 | w2 Bug fixes | Not started |
 | w3 Simpler code (no behaviour change) | Not started |
 | w4 Lighter build and repository | Not started |
@@ -271,10 +271,12 @@ None needs a network.
 
 | Phase | Commit | Notes |
 |---|---|---|
-| w0 | (this commit) | Branch `fix/2.0.1` made from `v2` at `b0d6b1d`. One worktree; no other session working in this repository. `scripts/staging-check.mjs` left untracked. |
+| w0 | `487d5e3` | Branch `fix/2.0.1` made from `v2` at `b0d6b1d`. One worktree; no other session working in this repository. `scripts/staging-check.mjs` left untracked. |
+| w1 | (this commit) | `test/calls.test.js`: 23 tests, all passing on unchanged `src/` at the first run, so every expected value is what v2 does. `npm test`: 90 passed (7 files). `npm run build` passed with no change to `dist/`. §2 step 1 walked: the five lines. 8 `// BUG` marks (B1, B2, B3, B4, B5, B7, B8, B9; the B3 mark covers the two `registerWithIdentityProvider` tests). B6 and B10 have no guard test: `generateRandomNumber` and the three empty methods are not in the call table. |
 
 ### Differences from this plan
 
 | Phase | Difference | Reason |
 |---|---|---|
 | w0 | None. | |
+| w1 | Every test uses `tokenOverride: 'tk-test'` (a made-up string) except the three sign-in calls the table marks "no `tokenOverride`" (`loginWithIdentityProvider`, `registerWithIdentityProvider`, `loginAsGuest`). `getRemoteConfig` throws synchronously in v2, so its test checks `expect(() => ...).toThrow(TypeError)`. `update` on `user` uses the id `u1`. The `getRaw` query is `?_fields%5Bname%5D=1&x=1` (projection first, as v2 builds it). | The table leaves these details open. |
