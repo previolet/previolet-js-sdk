@@ -2,37 +2,16 @@ import { getBaseUrl } from '../utils'
 import Base from './base'
 
 export default class Storage extends Base {
-  constructor(sdk) {
-    super(sdk)
-  }
-
   upload(data) {
-    data = data || {}
-
-    const options = {
-      method: 'POST',
-      data,
-    }
-
-    return this.__call('/__/storage', options).then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : ret;
-    })
+    return this.__call('/__/storage', { method: 'POST', data: data || {} }).then(ret => ret.result ? ret.result : ret)
   }
 
   uploadBase64(file_name, file_base64) {
-    return this.upload({
-      file_name,
-      file_base64,
-    })
+    return this.upload({ file_name, file_base64 })
   }
 
   getAll() {
-    const options = {
-      method: 'GET',
-    }
-
-    return this.__call('/__/storage', options).then(ret => ret.result)
+    return this.__call('/__/storage', { method: 'GET' }).then(ret => ret.result)
   }
 
   getUploadUrl() {
@@ -54,5 +33,4 @@ export default class Storage extends Base {
 
     return url
   }
-
 }

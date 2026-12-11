@@ -1,4 +1,5 @@
 import { $window } from './globals'
+import { debugLog } from './utils'
 import LocalStorage from './storage/local-storage'
 import AsyncLocalStorage from './storage/async-local-storage'
 import MemoryStorage from './storage/memory-storage'
@@ -18,8 +19,8 @@ export default function StorageFactory(options) {
       $window.localStorage.setItem('testKey', 'test')
       $window.localStorage.removeItem('testKey')
 
-      if (options.debug && options.localStorageAsync) {
-        console.log('Using AsyncLocalStorage')
+      if (options.localStorageAsync) {
+        debugLog(options, 'Using AsyncLocalStorage')
       }
 
       return options.localStorageAsync ? new AsyncLocalStorage(options.storageNamespace) : new LocalStorage(options.storageNamespace)

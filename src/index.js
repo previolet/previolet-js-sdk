@@ -1,4 +1,4 @@
-import { getBaseUrl, generateRandomNumber, storageDecode, storageEncode, getDisplayMode } from './utils'
+import { getBaseUrl, generateRandomNumber, storageDecode, storageEncode, getDisplayMode, debugLog } from './utils'
 import { request, PrevioletError, isAuthExpired, AUTH_EXPIRED_CODES } from './http'
 import { $window, $navigator } from './globals'
 import defaultOptions from './options'
@@ -21,19 +21,16 @@ export default class PrevioletSDK {
     let options = Object.assign({}, defaultOptions, overrideOptions)
     vm.options = options
 
-    let prependFallback = '<%= previolet' + String.fromCharCode(46) // '<%= previolet.'
+    // '<%= previolet.' is built so that build tools do not replace it.
+    const isPlaceholder = (value, name) => value === '<%= previolet' + String.fromCharCode(46) + name + ' %>'
 
-    if (options.debug) {
-      console.log(`%cPreviolet Javascript SDK (v${packageData.version}) instantiated in debug mode`, 'color: #CC00FF')
-    }
+    debugLog(options, `%cPreviolet Javascript SDK (v${packageData.version}) instantiated in debug mode`, 'color: #CC00FF')
 
     if (options.instance && 
-        options.instance == prependFallback + 'options.instance %>' && 
+        isPlaceholder(options.instance, 'options.instance') && 
         options.fallback && 
         options.fallback.instance) {
-      if (options.debug) {
-        console.log('Using fallback instance', options.fallback.instance)
-      }
+      debugLog(options, 'Using fallback instance', options.fallback.instance)
 
       options.instance = options.fallback.instance
     }
@@ -42,48 +39,38 @@ export default class PrevioletSDK {
       throw 'Cannot define both tokenFallback and tokenOverride'
     }
 
-    if (options.tokenFallback && options.tokenFallback == prependFallback + 'token.guest %>') {
+    if (options.tokenFallback && isPlaceholder(options.tokenFallback, 'token.guest')) {
       if (options.fallback && options.fallback.tokenFallback) {
-        if (options.debug) {
-          console.log('Using fallback tokenFallback')
-        }
+        debugLog(options, 'Using fallback tokenFallback')
 
         options.tokenFallback = options.fallback.tokenFallback
       } else {
-        if (options.debug) {
-          console.log('No fallback tokenFallback provided, defaulting to false')
-        }
+        debugLog(options, 'No fallback tokenFallback provided, defaulting to false')
 
         options.tokenFallback = false
       }
     }
 
-    if (options.tokenOverride && options.tokenOverride == prependFallback + 'token.guest %>') {
+    if (options.tokenOverride && isPlaceholder(options.tokenOverride, 'token.guest')) {
       if (options.fallback && options.fallback.tokenOverride) {
-        if (options.debug) {
-          console.log('Using fallback tokenOverride')
-        }
+        debugLog(options, 'Using fallback tokenOverride')
 
         options.tokenOverride = options.fallback.tokenOverride
       } else {
-        if (options.debug) {
-          console.log('No fallback tokenOverride provided, defaulting to false')
-        }
+        debugLog(options, 'No fallback tokenOverride provided, defaulting to false')
 
         options.tokenOverride = false
       }
     }
 
-    if (options.instance == prependFallback + 'options.instance %>') {
+    if (isPlaceholder(options.instance, 'options.instance')) {
       const env = typeof process !== 'undefined' && process && process.env ? process.env : {}
       const envSource = env.PREVIOLET_INSTANCE || env.VUE_APP_PREVIOLET_INSTANCE
       if (envSource) {
-        if (options.debug) {
-          console.log('Using environment variable as instance')
-        }
+        debugLog(options, 'Using environment variable as instance')
         options.instance = envSource
-      } else if (options.debug) {
-        console.log('PREVIOLET_INSTANCE or VUE_APP_PREVIOLET_INSTANCE environment variable not found')
+      } else {
+        debugLog(options, 'PREVIOLET_INSTANCE or VUE_APP_PREVIOLET_INSTANCE environment variable not found')
       }
     }
 
@@ -118,337 +105,290 @@ export default class PrevioletSDK {
 
     vm.storageApi = StorageFactory(options)
 
-    vm.auth = () => {
-      return {
-        GithubAuthProvider: {
-          id: 'github',
-        },
-
-        GoogleAuthProvider: {
-          id: 'google',
-        },
-
-        FacebookAuthProvider: {
-          id: 'facebook',
-        },
-
-        logout: (params) => {
-          if (! vm.auth().isAuthenticated()) {
-            if (this.options.debug) console.log('There is no authenticated user')
-            return false
-          }
-
-          params = params || {}
-          params.preventUserStatePropagation = params.preventUserStatePropagation || false
-
-          const data = JSON.stringify({
-            token: vm.token
-          })
-
-          const options = {
-            method: 'DELETE',
-            data,
-            checkError: false,
-          }
-
-          if (vm.options.debug) console.log('Logging Out')
-
-          // Remove token from storage
-          vm.token = false
-
-          // Remove user data
-          vm.currentUser = null
-
-          vm.storageApi.removeItem(vm.options.tokenName)
-          vm.storageApi.removeItem(vm.options.applicationStorage)
-          vm.storageApi.removeItem(vm.options.userStorage)
-
-          if (! params.preventUserStatePropagation) {
-            vm.__propagateUserState(false)
-          }
-
-          return vm.__call('/__/token', options, 'token').then(ret => {
-            return ret
-          })
-        },
-
-        loginWithUsernameAndPassword: (name, challenge) => {
-          if (! name) {
-            return Promise.reject(new Error('username required'))
-          }
-
-          if (! challenge) {
-            return Promise.reject(new Error('password required'))
-          }
-
-          if (vm.options.debug) {
-            console.log('Logging in')
-          }
-
-          const data = JSON.stringify({
-            name,
-            challenge,
-            expire: vm.options.userTokenExpiration,
-          })
-
-          const options = {
-            method: 'POST',
-            data,
-          }
-
-          return vm.__call('/__/auth', options).then(ret => {
-            vm.__checkError(vm, ret)
-
-            if (ret && ret.result && ret.result.emailSent) {
-              // we only sent a login with pin request, nothing else to do
-              return ret.result
-            }
-
-            if (vm.options.tokenOverride) {
-              // Stateless: the token is not kept here, the caller keeps it.
-              return ret.result
-            }
-
-            ret = vm.onAuthDataCallback(ret)
-            vm.__loadAuthenticationDataFromResponse(ret)
-
-            if (null !== vm.currentUser) {
-              vm.__propagateUserState(vm.currentUser)
-            }
-
-            return ret.result.data
-          })
-        },
-
-        loginWithIdentityProvider: (provider, access_token) => {
-          access_token = access_token || this.lastAccessToken
-          this.lastAccessToken = access_token
-
-          if (this.options.debug) {
-            console.log('Logging in with identity provider', provider)
-          }
-
-          const params = {
-            access_token,
-          }
-
-          const options = {
-            method: 'POST',
-            params,
-          }
-
-          return this.__call('/__/auth/identity/' + provider, options).then(ret => {
-            this.__checkError(vm, ret)
-
-            if (! ret.result) {
-              vm.__propagateUserState(false)
-            } else if (ret.result) {
-              if (ret.result.token && ret.result.auth) {
-                ret = vm.onAuthDataCallback(ret)
-                vm.__loadAuthenticationDataFromResponse(ret)
-                vm.__propagateUserState(ret.result.auth)
-              } else {
-                vm.__propagateUserState(false)
-              }
-            }
-
-            return ret.result
-          })
-        },
-
-        loginWithUsernameAndPin: (name, challenge) => {
-          return vm.auth().loginWithUsernameAndPassword(name, '_pin:' + challenge)
-        },
-
-        sendLoginPin: (name) => {
-          return vm.auth().loginWithUsernameAndPassword(name, '_sendEmailPin')
-        },
-
-        forgotPassword: (name, params) => {
-          if (! name) {
-            return Promise.reject(new Error('username required'))
-          }
-
-          let origin = params && params.origin ? params.origin : $window.location.origin
-          let skip_email = params && params.skip_email ? params.skip_email : false
-
-          const data = JSON.stringify({
-            name,
-            origin,
-            skip_email,
-          })
-
-          const options = {
-            method: 'POST',
-            data,
-          }
-
-          return vm.__call('/__/auth/reset', options).then(ret => {
-            vm.__checkError(vm, ret)
-            return ret.result
-          })
-        },
-
-        forgotPasswordConfirmation: (challenge, confirm_challenge, hash) => {
-          if (! challenge) {
-            return Promise.reject(new Error('challenge required'))
-          }
-
-          if (! confirm_challenge) {
-            return Promise.reject(new Error('confirm_challenge required'))
-          }
-
-          if (! hash) {
-            return Promise.reject(new Error('hash required'))
-          }
-
-          const data = JSON.stringify({
-            challenge,
-            confirm_challenge,
-            hash,
-          })
-
-          const options = {
-            method: 'POST',
-            data,
-          }
-
-          return vm.__call('/__/auth/reset/confirm', options).then(ret => {
-            vm.__checkError(vm, ret)
-            return ret.result
-          })
-        },
-
-        registerWithIdentityProvider: (provider, email, access_token, trigger_login) => {
-          access_token = access_token || this.lastAccessToken
-          trigger_login = trigger_login === undefined ? true : trigger_login
-          this.lastAccessToken = access_token
-
-          const data = {
-            access_token,
-            email,
-            role: 'admin'
-          }
-
-          const options = {
-            method: 'POST',
-            data,
-          }
-
-          return this.__call('/__/auth/identity/' + provider + '/register', options).then(ret => {
-            this.__checkError(vm, ret)
-
-            if (trigger_login) {
-              return vm.auth().loginWithIdentityProvider(provider, access_token)
-            } else {
-              return ret
-            }
-          })
-        },
-
-        isAuthenticated: () => {
-          let token = this.token
-
-          if (typeof token == 'string' && token === 'null') {
-            return false
-          }
-
-          if (token) {
-            return true
-          } else {
-            return false
-          }
-        },
-
-        loginAsGuest: () => {
-          const data = JSON.stringify({
-            expire: vm.options.guestTokenExpiration
-          })
-
-          const options = {
-            method: 'POST',
-            data,
-            checkError: false,
-          }
-
-          return vm.__call('/__/auth/guest', options).catch(e => {
-            if (e instanceof PrevioletError && e.error_code) {
-              return e
-            }
-            throw e
-          }).then(ret => {
-            if (ret.error_code) {
-              vm.auth().logout()
-              return
-            }
-
-            ret = vm.onAuthDataCallback(ret)
-            vm.__loadAuthenticationDataFromResponse(ret)
-
-            if (null !== vm.currentUser) {
-              vm.__propagateUserState(vm.currentUser)
-            }
-
-            return ret.result.data
-          })
-        },
-
-        onAuthStateChanged: async callback => {
-          await vm.resourcesToLoad
-
-          if (typeof callback == 'function') {
-            if (vm.changeHooks.indexOf(callback) == -1) {
-              if (vm.options.debug) {
-                console.log('Registered callback function: onAuthStateChanged', callback)
-              }
-
-              vm.changeHooks.push(callback)
-            } else {
-              if (vm.options.debug) {
-                console.log('Callback function onAuthStateChanged is already registered', callback)
-              }
-            }
-
-            let current_user = vm.currentUser
-            let current_token = vm.token
-
-            if (vm.options.debug) {
-              if (current_user && current_token) {
-                console.log('User is logged in')
-              } else {
-                console.log('User is not logged in')
-              }
-            }
-
-            return current_token && current_user ? callback(current_user) : callback(false)
-          } else {
-            if (vm.options.debug) {
-              console.log('User is not logged in')
-            }
-
-            return false
-          }
-        },
-
-        onAuthData: (callback) => {
-          if (typeof callback == 'function') {
-            vm.onAuthDataCallback = callback
-
-            if (vm.options.debug) {
-              console.log('Replacing onAuthData callback with custom one', callback)
-            }
-          }
-        },
-
-        getToken: () => {
-          return this.db().__getTokenToUse()
-        },
-
-        getCurrentUser: () => {
-          return this.currentUser
+    const auth = {
+      GithubAuthProvider: {
+        id: 'github',
+      },
+
+      GoogleAuthProvider: {
+        id: 'google',
+      },
+
+      FacebookAuthProvider: {
+        id: 'facebook',
+      },
+
+      logout: (params) => {
+        if (! vm.auth().isAuthenticated()) {
+          debugLog(this.options, 'There is no authenticated user')
+          return false
         }
+
+        params = params || {}
+        params.preventUserStatePropagation = params.preventUserStatePropagation || false
+
+        const data = JSON.stringify({
+          token: vm.token
+        })
+
+        const options = {
+          method: 'DELETE',
+          data,
+          checkError: false,
+        }
+
+        debugLog(vm.options, 'Logging Out')
+
+        // Remove token from storage
+        vm.token = false
+
+        // Remove user data
+        vm.currentUser = null
+
+        vm.storageApi.removeItem(vm.options.tokenName)
+        vm.storageApi.removeItem(vm.options.applicationStorage)
+        vm.storageApi.removeItem(vm.options.userStorage)
+
+        if (! params.preventUserStatePropagation) {
+          vm.__propagateUserState(false)
+        }
+
+        return vm.__call('/__/token', options, 'token').then(ret => {
+          return ret
+        })
+      },
+
+      loginWithUsernameAndPassword: (name, challenge) => {
+        if (! name) {
+          return Promise.reject(new Error('username required'))
+        }
+
+        if (! challenge) {
+          return Promise.reject(new Error('password required'))
+        }
+
+        debugLog(vm.options, 'Logging in')
+
+        const data = JSON.stringify({
+          name,
+          challenge,
+          expire: vm.options.userTokenExpiration,
+        })
+
+        const options = {
+          method: 'POST',
+          data,
+        }
+
+        return vm.__call('/__/auth', options).then(ret => {
+          if (ret && ret.result && ret.result.emailSent) {
+            // we only sent a login with pin request, nothing else to do
+            return ret.result
+          }
+
+          if (vm.options.tokenOverride) {
+            // Stateless: the token is not kept here, the caller keeps it.
+            return ret.result
+          }
+
+          return vm.__applyLogin(ret).result.data
+        })
+      },
+
+      loginWithIdentityProvider: (provider, access_token) => {
+        access_token = access_token || this.lastAccessToken
+        this.lastAccessToken = access_token
+
+        debugLog(this.options, 'Logging in with identity provider', provider)
+
+        const params = {
+          access_token,
+        }
+
+        const options = {
+          method: 'POST',
+          params,
+        }
+
+        return this.__call('/__/auth/identity/' + provider, options).then(ret => {
+          if (! ret.result) {
+            vm.__propagateUserState(false)
+          } else if (ret.result) {
+            if (ret.result.token && ret.result.auth) {
+              ret = vm.__applyLogin(ret)
+            } else {
+              vm.__propagateUserState(false)
+            }
+          }
+
+          return ret.result
+        })
+      },
+
+      loginWithUsernameAndPin: (name, challenge) => {
+        return vm.auth().loginWithUsernameAndPassword(name, '_pin:' + challenge)
+      },
+
+      sendLoginPin: (name) => {
+        return vm.auth().loginWithUsernameAndPassword(name, '_sendEmailPin')
+      },
+
+      forgotPassword: (name, params) => {
+        if (! name) {
+          return Promise.reject(new Error('username required'))
+        }
+
+        let origin = params && params.origin ? params.origin : $window.location.origin
+        let skip_email = params && params.skip_email ? params.skip_email : false
+
+        const data = JSON.stringify({
+          name,
+          origin,
+          skip_email,
+        })
+
+        const options = {
+          method: 'POST',
+          data,
+        }
+
+        return vm.__call('/__/auth/reset', options).then(ret => ret.result)
+      },
+
+      forgotPasswordConfirmation: (challenge, confirm_challenge, hash) => {
+        if (! challenge) {
+          return Promise.reject(new Error('challenge required'))
+        }
+
+        if (! confirm_challenge) {
+          return Promise.reject(new Error('confirm_challenge required'))
+        }
+
+        if (! hash) {
+          return Promise.reject(new Error('hash required'))
+        }
+
+        const data = JSON.stringify({
+          challenge,
+          confirm_challenge,
+          hash,
+        })
+
+        const options = {
+          method: 'POST',
+          data,
+        }
+
+        return vm.__call('/__/auth/reset/confirm', options).then(ret => ret.result)
+      },
+
+      registerWithIdentityProvider: (provider, email, access_token, trigger_login) => {
+        access_token = access_token || this.lastAccessToken
+        trigger_login = trigger_login === undefined ? true : trigger_login
+        this.lastAccessToken = access_token
+
+        const data = {
+          access_token,
+          email,
+          role: 'admin'
+        }
+
+        const options = {
+          method: 'POST',
+          data,
+        }
+
+        return this.__call('/__/auth/identity/' + provider + '/register', options).then(ret => {
+          if (trigger_login) {
+            return vm.auth().loginWithIdentityProvider(provider, access_token)
+          } else {
+            return ret
+          }
+        })
+      },
+
+      isAuthenticated: () => {
+        let token = this.token
+
+        if (typeof token == 'string' && token === 'null') {
+          return false
+        }
+
+        if (token) {
+          return true
+        } else {
+          return false
+        }
+      },
+
+      loginAsGuest: () => {
+        const data = JSON.stringify({
+          expire: vm.options.guestTokenExpiration
+        })
+
+        const options = {
+          method: 'POST',
+          data,
+          checkError: false,
+        }
+
+        return vm.__call('/__/auth/guest', options).catch(e => {
+          if (e instanceof PrevioletError && e.error_code) {
+            return e
+          }
+          throw e
+        }).then(ret => {
+          if (ret.error_code) {
+            vm.auth().logout()
+            return
+          }
+
+          return vm.__applyLogin(ret).result.data
+        })
+      },
+
+      onAuthStateChanged: async callback => {
+        await vm.resourcesToLoad
+
+        if (typeof callback == 'function') {
+          if (vm.changeHooks.indexOf(callback) == -1) {
+            debugLog(vm.options, 'Registered callback function: onAuthStateChanged', callback)
+
+            vm.changeHooks.push(callback)
+          } else {
+            debugLog(vm.options, 'Callback function onAuthStateChanged is already registered', callback)
+          }
+
+          let current_user = vm.currentUser
+          let current_token = vm.token
+
+          debugLog(vm.options, current_user && current_token ? 'User is logged in' : 'User is not logged in')
+
+          return current_token && current_user ? callback(current_user) : callback(false)
+        } else {
+          debugLog(vm.options, 'User is not logged in')
+
+          return false
+        }
+      },
+
+      onAuthData: (callback) => {
+        if (typeof callback == 'function') {
+          vm.onAuthDataCallback = callback
+
+          debugLog(vm.options, 'Replacing onAuthData callback with custom one', callback)
+        }
+      },
+
+      getToken: () => {
+        return this.db().__getTokenToUse()
+      },
+
+      getCurrentUser: () => {
+        return this.currentUser
       }
     }
+    vm.auth = () => auth
 
     Object.defineProperties(vm, {
       token: {
@@ -507,9 +447,7 @@ export default class PrevioletSDK {
         set(value) {
           browserIdentification = value
 
-          if (options.debug) {
-            console.log('Setting brower identification', value)
-          }
+          debugLog(options, 'Setting brower identification', value)
 
           if (value) {
             value.ts = value.ts || Date.now()
@@ -523,32 +461,32 @@ export default class PrevioletSDK {
       },
     })
 
-    let __db = new DatabaseApi(vm).addToErrorChain(vm, vm.__checkError)
+    let __db = new DatabaseApi(vm)
     vm.db = () => {
       return __db
     }
 
-    let __functions = new FunctionsApi(vm).addToErrorChain(vm, vm.__checkError)
+    let __functions = new FunctionsApi(vm)
     vm.functions = () => {
       return __functions
     }
 
-    let __storage = new StorageApi(vm).addToErrorChain(vm, vm.__checkError)
+    let __storage = new StorageApi(vm)
     vm.storage = () => {
       return __storage
     }
 
-    let __remoteConfig = new RemoteConfig(vm).addToErrorChain(vm, vm.__checkError)
+    let __remoteConfig = new RemoteConfig(vm)
     vm.remoteConfig = () => {
       return __remoteConfig
     }
 
-    let __bucket = new Bucket(vm).addToErrorChain(vm, vm.__checkError)
+    let __bucket = new Bucket(vm)
     vm.bucket = () => {
       return __bucket
     }
 
-    let __trace = new Trace(vm).addToErrorChain(vm, vm.__checkError)
+    let __trace = new Trace(vm)
     vm.trace = () => {
       return __trace
     }
@@ -597,14 +535,10 @@ export default class PrevioletSDK {
       if (! vm.browserIdentification) {
         vm.browserIdentification = { ...baseline_identification }
 
-        if (vm.options.debug) {
-          console.log('Generating browser identification', vm.browserIdentification)
-        }
+        debugLog(vm.options, 'Generating browser identification', vm.browserIdentification)
       } else {
         // Check if anything changed and if so, update the identification
-        if (vm.options.debug) {
-          console.log('Browser identification exists: ', vm.browserIdentification)
-        }
+        debugLog(vm.options, 'Browser identification exists: ', vm.browserIdentification)
 
         let match = {
             ...baseline_identification,
@@ -613,9 +547,7 @@ export default class PrevioletSDK {
         }
 
         if (JSON.stringify(match) != JSON.stringify(vm.browserIdentification)) {
-          if (vm.options.debug) {
-            console.log('Browser identification changed, renewing', match)
-          }
+          debugLog(vm.options, 'Browser identification changed, renewing', match)
 
           vm.browserIdentification = match
         }
@@ -640,9 +572,7 @@ export default class PrevioletSDK {
     const vm = this
     vm.options = Object.assign({}, vm.options, overrideOptions)
 
-    if (vm.options.debug) {
-      console.log('Updated SDK Options')
-    }
+    debugLog(vm.options, 'Updated SDK Options')
   }
 
   __propagateUserState(userState) {
@@ -653,12 +583,22 @@ export default class PrevioletSDK {
     }
 
     vm.changeHooks.forEach(func => {
-      if (vm.options.debug) {
-        console.log('Triggering onAuthStateChanged callback')
-      }
+      debugLog(vm.options, 'Triggering onAuthStateChanged callback')
 
       func(userState)
     })
+  }
+
+  /** The steps every login repeats. Returns the answer as onAuthData's callback left it. */
+  __applyLogin(ret) {
+    ret = this.onAuthDataCallback(ret)
+    this.__loadAuthenticationDataFromResponse(ret)
+
+    if (null !== this.currentUser) {
+      this.__propagateUserState(this.currentUser)
+    }
+
+    return ret
   }
 
   __loadAuthenticationDataFromResponse(ret) {
@@ -668,23 +608,17 @@ export default class PrevioletSDK {
     }
 
     if (ret.result.token) {
-      if (this.options.debug) {
-        console.log('Saving token')
-      }
+      debugLog(this.options, 'Saving token')
 
       this.token = ret.result.token
     }
 
     if (ret.result.auth) {
-      if (this.options.debug) {
-        console.log('Saving user details')
-      }
+      debugLog(this.options, 'Saving user details')
 
       this.currentUser = ret.result.auth
     } else {
-      if (this.options.debug) {
-        console.log('Saving default guest details')
-      }
+      debugLog(this.options, 'Saving default guest details')
 
       this.currentUser = {
         name: 'Guest',
@@ -697,13 +631,9 @@ export default class PrevioletSDK {
       if (ret.result.data[this.options.instance] && ret.result.data[this.options.instance].instance_data) {
         this.currentApp = ret.result.data[this.options.instance].instance_data
 
-        if (this.options.debug) {
-          console.log('Saving application details')
-        }
+        debugLog(this.options, 'Saving application details')
       } else {
-        if (this.options.debug) {
-          console.log('Application details not available')
-        }
+        debugLog(this.options, 'Application details not available')
       }
     }
   }
@@ -727,9 +657,7 @@ export default class PrevioletSDK {
 
   __checkError (context, response) {
     if (response.error) {
-      if (context.options.debug) {
-        console.log('%cBackend error', 'color: #FF3333', response.error_code)
-      }
+      debugLog(context.options, '%cBackend error', 'color: #FF3333', response.error_code)
 
       let logout_on_errors = [
         apiErrors.NO_TOKEN,
@@ -759,9 +687,7 @@ export default class PrevioletSDK {
     let req_id = this.options.reqIndex ++
     let endpoint = getBaseUrl(this.options, instance) + url
 
-    if (this.options.debug) {
-      console.log(`> Request (${req_id})`, options.method, endpoint)
-    }
+    debugLog(this.options, `> Request (${req_id})`, options.method, endpoint)
 
     return request({
       url: endpoint,

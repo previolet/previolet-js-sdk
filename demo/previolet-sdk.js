@@ -159,11 +159,12 @@
     return base_url;
   }
   function getBaseBucketUrl(options, instance, bucket) {
-    instance = instance || options.instance;
-    var base_url = options.baseUrl.replace('{{instance}}', 'log-' + instance + '-' + bucket);
-    base_url = base_url.replace('{{region}}', options.region);
-    base_url = base_url.replace('{{version}}', options.version);
-    return base_url;
+    return getBaseUrl(options, 'log-' + (instance || options.instance) + '-' + bucket);
+  }
+  function debugLog(options, ...args) {
+    if (options.debug) {
+      console.log(...args);
+    }
   }
   function generateRandomNumber(from, to) {
     from = from || 100;
@@ -660,8 +661,8 @@
       try {
         $window.localStorage.setItem('testKey', 'test');
         $window.localStorage.removeItem('testKey');
-        if (options.debug && options.localStorageAsync) {
-          console.log('Using AsyncLocalStorage');
+        if (options.localStorageAsync) {
+          debugLog(options, 'Using AsyncLocalStorage');
         }
         return options.localStorageAsync ? new AsyncLocalStorage(options.storageNamespace) : new LocalStorage(options.storageNamespace);
       } catch (e) {}
@@ -672,40 +673,19 @@
   class Base {
     constructor(sdk) {
       this.sdk = sdk;
-      this.errorChain = [];
-    }
-    addToErrorChain(context, func) {
-      if (typeof func == 'function') {
-        this.errorChain.push({
-          context,
-          func
-        });
-        if (this.sdk.options.debug) ;
-      } else {
-        if (this.sdk.options.debug) {
-          console.log('Cannot add function to error chain, not a function');
-        }
-      }
-      return this;
     }
     __getTokenToUse() {
       var __token = null;
       if (this.sdk.token) {
-        if (this.sdk.options.debug) {
-          console.log('Using stored token');
-        }
+        debugLog(this.sdk.options, 'Using stored token');
         __token = this.sdk.token;
       }
       if (!__token && this.sdk.options.tokenFallback) {
-        if (this.sdk.options.debug) {
-          console.log('Token is now the fallback option');
-        }
+        debugLog(this.sdk.options, 'Token is now the fallback option');
         __token = this.sdk.options.tokenFallback;
       }
       if (this.sdk.options.tokenOverride) {
-        if (this.sdk.options.debug) {
-          console.log('Token is now the override option');
-        }
+        debugLog(this.sdk.options, 'Token is now the override option');
         __token = this.sdk.options.tokenOverride;
       }
       return __token;
@@ -713,14 +693,10 @@
     __call(url, options) {
       let __token = this.__getTokenToUse();
       let __identification = this.sdk.browserIdentification;
-      if (this.sdk.options.debug) {
-        console.log('Using Identification');
-      }
+      debugLog(this.sdk.options, 'Using Identification');
       let endpoint = getBaseUrl(this.sdk.options) + url;
       let req_id = this.sdk.options.reqIndex++;
-      if (this.sdk.options.debug) {
-        console.log(`> Request (${req_id})`, options.method, endpoint);
-      }
+      debugLog(this.sdk.options, `> Request (${req_id})`, options.method, endpoint);
       return request({
         url: endpoint,
         method: options.method,
@@ -732,7 +708,7 @@
         fetchImpl: this.sdk.options.fetch
       }).catch(e => {
         if (e instanceof PrevioletError && e.kind === 'refused') {
-          this.__checkError(this, e);
+          this.sdk.__checkError(this.sdk, e);
         }
         throw e;
       });
@@ -740,9 +716,7 @@
     __call_log(bucket, options) {
       let endpoint = getBaseBucketUrl(this.sdk.options, null, bucket).replace('/v1', '/');
       let req_id = this.sdk.options.reqIndex++;
-      if (this.sdk.options.debug) {
-        console.log('> XHR Bucket Request (' + req_id + '): ', endpoint);
-      }
+      debugLog(this.sdk.options, '> XHR Bucket Request (' + req_id + '): ', endpoint);
       return request({
         url: endpoint,
         method: options.method,
@@ -751,25 +725,6 @@
         timeoutMs: this.sdk.options.timeoutMs,
         fetchImpl: this.sdk.options.fetch
       });
-    }
-    __checkError(context, response) {
-      if (response.error) {
-        if (this.errorChain.length) {
-          this.errorChain.forEach(errorCallback => {
-            if (errorCallback.func && typeof errorCallback.func == 'function') {
-              if (this.sdk.options.debug) {
-                console.log('Propagating error', response.error_code);
-              }
-              errorCallback.func(errorCallback.context, response);
-            }
-          });
-        } else {
-          if (this.sdk.options.debug) {
-            console.log('%cBackend error', 'color: #FF3333', response.error_code);
-          }
-          throw response;
-        }
-      }
     }
     __sleep(ms) {
       return new Promise(resolve => setTimeout(resolve, ms));
@@ -782,19 +737,14 @@
       this.currentDatabase = null;
     }
     serverInfo() {
-      const options = {
+      return this.__call('/__/server', {
         method: 'GET'
-      };
-      return this.__call('/__/server', options).then(ret => ret.result);
+      }).then(ret => ret.result);
     }
     getAll() {
-      const options = {
+      return this.__call('/__/index', {
         method: 'GET'
-      };
-      return this.__call('/__/index', options).then(ret => {
-        this.__checkError(this, ret);
-        return ret && ret.result && ret.result.objects ? ret.result.objects : [];
-      });
+      }).then(ret => ret && ret.result && ret.result.objects ? ret.result.objects : []);
     }
     select(database) {
       this.currentDatabase = database;
@@ -804,229 +754,128 @@
       return this.currentDatabase;
     }
     add(data) {
-      data = data || {};
-      const options = {
-        method: 'POST',
-        data
-      };
-      return this.__callDatabase(options).then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : ret;
-      });
+      return this.__callDatabase('POST', '', {
+        data: data || {}
+      }).then(resultOrAnswer);
     }
     getRaw(params, fieldProjection) {
-      let append = '';
-      params = params || {};
-      if (fieldProjection) {
-        append = '?' + urlSerializeObject(fieldProjection, '_fields');
-      }
-      const options = {
-        method: 'GET',
-        params
-      };
-      return this.__callDatabase(options, append).then(ret => {
-        this.__checkError(this, ret);
-        return ret;
+      const append = fieldProjection ? '?' + urlSerializeObject(fieldProjection, '_fields') : '';
+      return this.__callDatabase('GET', append, {
+        params: params || {}
       });
     }
     get(params, fieldProjection) {
-      return this.getRaw(params, fieldProjection).then(ret => {
-        return ret.result ? ret.result : [];
-      });
+      return this.getRaw(params, fieldProjection).then(resultOrEmpty);
     }
     getOne(params) {
-      params = _objectSpread2(_objectSpread2({}, params || {}), {}, {
-        _limit: 1
-      });
-      const options = {
-        method: 'GET',
-        params
-      };
-      return this.__callDatabase(options).then(ret => {
-        this.__checkError(this, ret);
-        return ret.result && ret.result[0] ? ret.result[0] : false;
-      });
+      return this.__callDatabase('GET', '', {
+        params: _objectSpread2(_objectSpread2({}, params || {}), {}, {
+          _limit: 1
+        })
+      }).then(ret => ret.result && ret.result[0] ? ret.result[0] : false);
     }
     getCount(params) {
-      params = params || {};
-      const options = {
-        method: 'GET',
-        params
-      };
-      return this.__callDatabase(options, '/count').then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? parseInt(ret.result) : 0;
-      });
+      return this.__callDatabase('GET', '/count', {
+        params: params || {}
+      }).then(ret => ret.result ? parseInt(ret.result) : 0);
     }
     update(id, data) {
-      data = data || {};
-      const options = {
-        method: 'PUT',
-        data
-      };
-      return this.__callDatabase(options, '/' + id).then(ret => {
-        this.__checkError(this, ret);
-        if (this.currentDatabase == 'user' && this.sdk.currentUser && id == this.sdk.currentUser._id && ret.result && ret.result.update && ret.result.data && ret.result.data._id == id) {
-          this.sdk.currentUser = ret.result.data;
+      return this.__callDatabase('PUT', '/' + id, {
+        data: data || {}
+      }).then(ret => {
+        const user = this.sdk.currentUser;
+        const result = ret.result;
+        if (this.currentDatabase == 'user' && user && id == user._id && result && result.update && result.data && result.data._id == id) {
+          this.sdk.currentUser = result.data;
         }
-        return ret.result ? ret.result : ret;
+        return resultOrAnswer(ret);
       });
     }
     updateByFieldValue(field, value, data) {
-      data = data || {};
-      const options = {
-        method: 'PUT',
-        data
-      };
-      return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/' + encodeURIComponent(value)).then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : ret;
-      });
+      return this.__callDatabase('PUT', fieldValuePath(field, value), {
+        data: data || {}
+      }).then(resultOrAnswer);
     }
     delete(id) {
-      const options = {
-        method: 'DELETE'
-      };
-      return this.__callDatabase(options, '/' + id).then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : ret;
-      });
+      return this.__callDatabase('DELETE', '/' + id).then(resultOrAnswer);
     }
     deleteByFieldValue(field, value) {
-      const options = {
-        method: 'DELETE'
-      };
-      return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/' + encodeURIComponent(value)).then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : ret;
-      });
+      return this.__callDatabase('DELETE', fieldValuePath(field, value)).then(resultOrAnswer);
     }
     getFields(params) {
-      params = params || {};
-      const options = {
-        method: 'GET',
-        params
-      };
-      return this.__callDatabase(options, '/structure/fields').then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : [];
-      });
+      return this.__callDatabase('GET', '/structure/fields', {
+        params: params || {}
+      }).then(resultOrEmpty);
     }
     getStructure(params) {
-      params = params || {};
-      const options = {
-        method: 'GET',
-        params
-      };
-      return this.__callDatabase(options, '/structure').then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : [];
-      });
+      return this.__callDatabase('GET', '/structure', {
+        params: params || {}
+      }).then(resultOrEmpty);
     }
     getFilters(params) {
-      params = params || {};
-      const options = {
-        method: 'GET',
-        params
-      };
-      return this.__callDatabase(options, '/structure/filters').then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : [];
-      });
+      return this.__callDatabase('GET', '/structure/filters', {
+        params: params || {}
+      }).then(resultOrEmpty);
     }
     getViews(params) {
-      params = params || {};
-      const options = {
-        method: 'GET',
-        params
-      };
-      return this.__callDatabase(options, '/structure/views').then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : [];
-      });
+      return this.__callDatabase('GET', '/structure/views', {
+        params: params || {}
+      }).then(resultOrEmpty);
     }
     getDistinct(field, params) {
-      const options = {
-        method: 'GET',
+      return this.__callDatabase('GET', '/' + encodeURIComponent(field) + '/distinct', {
         params
-      };
-      return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/distinct').then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : ret;
-      });
+      }).then(resultOrAnswer);
     }
     messages() {
       const vm = this;
-      const noDatabase = () => Promise.reject(new Error('Please select a database'));
+      const check = id => {
+        if (null === vm.currentDatabase) {
+          return Promise.reject(new Error('Please select a database'));
+        }
+        if (!id) {
+          return Promise.reject(new Error('Please specify a record Id'));
+        }
+        return null;
+      };
       return {
         add(id, message) {
-          if (null === vm.currentDatabase) {
-            return noDatabase();
-          }
-          if (!id) {
-            return Promise.reject(new Error('Please specify a record Id'));
-          }
-          let data = {
-            database: vm.currentDatabase,
-            record_id: id,
-            message
-          };
-          const options = {
+          return check(id) || vm.__call('/__/message-stream', {
             method: 'POST',
-            data
-          };
-          return vm.__call(`/__/message-stream`, options).then(ret => ret.result || []);
+            data: {
+              database: vm.currentDatabase,
+              record_id: id,
+              message
+            }
+          }).then(ret => ret.result || []);
         },
         notify(id, email, message, type) {
-          if (null === vm.currentDatabase) {
-            return noDatabase();
-          }
-          if (!id) {
-            return Promise.reject(new Error('Please specify a record Id'));
-          }
-          type = type || 'mention';
-          let data = {
-            database: vm.currentDatabase,
-            record_id: id,
-            message: {
-              content: [message]
-            },
-            from: vm.sdk.currentUser,
-            to: {
-              email
-            },
-            type
-          };
-          const options = {
+          return check(id) || vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}/notify`, {
             method: 'POST',
-            data
-          };
-          return vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}/notify`, options).then(ret => ret.result || []);
+            data: {
+              database: vm.currentDatabase,
+              record_id: id,
+              message: {
+                content: [message]
+              },
+              from: vm.sdk.currentUser,
+              to: {
+                email
+              },
+              type: type || 'mention'
+            }
+          }).then(ret => ret.result || []);
         },
         get(id, params) {
-          if (null === vm.currentDatabase) {
-            return noDatabase();
-          }
-          if (!id) {
-            return Promise.reject(new Error('Please specify a record Id'));
-          }
-          const options = {
+          return check(id) || vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}`, {
             method: 'GET',
             params
-          };
-          return vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}`, options).then(ret => ret.result || []);
+          }).then(ret => ret.result || []);
         },
         delete(id) {
-          if (null === vm.currentDatabase) {
-            return noDatabase();
-          }
-          if (!id) {
-            return Promise.reject(new Error('Please specify a record Id'));
-          }
-          const options = {
+          return check(id) || vm.__call(`/__/message-stream/${id}`, {
             method: 'DELETE'
-          };
-          return vm.__call(`/__/message-stream/${id}`, options).then(ret => ret.result);
+          }).then(ret => ret.result);
         }
       };
     }
@@ -1049,34 +898,35 @@
         } while (response.length == _limit);
       })();
     }
-    __callDatabase(options, append) {
-      append = append || '';
+    __callDatabase(method, append, {
+      params,
+      data
+    } = {}) {
       if (null === this.currentDatabase) {
         return Promise.reject(new Error('Please select a database'));
       }
-      return this.__call('/' + this.currentDatabase + append, options);
+      return this.__call('/' + this.currentDatabase + (append || ''), {
+        method,
+        params,
+        data
+      });
     }
   }
+  const resultOrAnswer = ret => ret.result ? ret.result : ret;
+  const resultOrEmpty = ret => ret.result ? ret.result : [];
+  const fieldValuePath = (field, value) => '/' + encodeURIComponent(field) + '/' + encodeURIComponent(value);
 
   class Functions extends Base {
-    constructor(sdk) {
-      super(sdk);
-    }
     getAll() {
-      const options = {
+      return this.__call('/__/function', {
         method: 'GET'
-      };
-      return this.__call('/__/function', options).then(ret => ret.result);
+      }).then(ret => ret.result);
     }
     run(id, data) {
-      data = data || false;
-      const options = {
+      return this.__call('/__/function/' + id, {
         method: 'POST',
-        data
-      };
-      return this.__call('/__/function/' + id, options).then(ret => {
-        return ret.result ? ret.result : ret;
-      });
+        data: data || false
+      }).then(ret => ret.result ? ret.result : ret);
     }
     getFunctionIdUrl(functionId) {
       return getBaseUrl(this.sdk.options) + '/__/function/' + functionId + '?token=' + this.__getTokenToUse();
@@ -1084,19 +934,11 @@
   }
 
   class Storage extends Base {
-    constructor(sdk) {
-      super(sdk);
-    }
     upload(data) {
-      data = data || {};
-      const options = {
+      return this.__call('/__/storage', {
         method: 'POST',
-        data
-      };
-      return this.__call('/__/storage', options).then(ret => {
-        this.__checkError(this, ret);
-        return ret.result ? ret.result : ret;
-      });
+        data: data || {}
+      }).then(ret => ret.result ? ret.result : ret);
     }
     uploadBase64(file_name, file_base64) {
       return this.upload({
@@ -1105,10 +947,9 @@
       });
     }
     getAll() {
-      const options = {
+      return this.__call('/__/storage', {
         method: 'GET'
-      };
-      return this.__call('/__/storage', options).then(ret => ret.result);
+      }).then(ret => ret.result);
     }
     getUploadUrl() {
       return getBaseUrl(this.sdk.options) + '/__/storage?token=' + this.__getTokenToUse();
@@ -1128,20 +969,11 @@
   }
 
   class RemoteConfig extends Base {
-    constructor(sdk) {
-      super(sdk);
-    }
     get() {
-      const vm = this;
-      const options = {
+      return this.__call('/__/remote-config', {
         method: 'GET'
-      };
-      return this.__call('/__/remote-config', options).then(config => {
-        if (typeof config == 'object') {
-          return _objectSpread2(_objectSpread2({}, vm.sdk.options.defaultConfig), config);
-        } else {
-          return _objectSpread2({}, vm.sdk.options.defaultConfig);
-        }
+      }).then(config => {
+        return typeof config == 'object' ? _objectSpread2(_objectSpread2({}, this.sdk.options.defaultConfig), config) : _objectSpread2({}, this.sdk.options.defaultConfig);
       });
     }
     defaultConfig(config) {
@@ -1166,46 +998,34 @@
     }
     log(bucket, params) {
       if (!Number.isInteger(bucket)) {
-        if (this.sdk.options.debug) {
-          console.log('Bucket name should be an integer and not', bucket);
-        }
+        debugLog(this.sdk.options, 'Bucket name should be an integer and not', bucket);
         return;
       }
       if (typeof params != 'object') {
-        if (this.sdk.options.debug) {
-          console.log('Bucket params should be send as object and not ' + typeof params, params);
-        }
+        debugLog(this.sdk.options, 'Bucket params should be send as object and not ' + typeof params, params);
         return;
       }
-      const options = {
+      return this.__call_log(bucket, {
         method: 'GET',
         params
-      };
-      return this.__call_log(bucket, options);
+      });
     }
   }
 
   class Trace extends Base {
-    constructor(sdk) {
-      super(sdk);
-    }
     add(payload) {
-      const vm = this;
-      let __token = vm.__getTokenToUse();
-      let __identification = vm.sdk.browserIdentification;
       let params = {
         p: payload,
-        __token,
-        __identification
+        __token: this.__getTokenToUse(),
+        __identification: this.sdk.browserIdentification
       };
       if ($window.location && $window.location.href) {
         params.u = $window.location.href;
       }
-      const options = {
+      return this.__call_log(0, {
         method: 'GET',
         params
-      };
-      return this.__call_log(0, options);
+      });
     }
   }
 
@@ -1329,55 +1149,41 @@
       const vm = this;
       let options = Object.assign({}, defaultOptions, overrideOptions);
       vm.options = options;
-      let prependFallback = '<%= previolet' + String.fromCharCode(46);
-      if (options.debug) {
-        console.log(`%cPreviolet Javascript SDK (v${packageData.version}) instantiated in debug mode`, 'color: #CC00FF');
-      }
-      if (options.instance && options.instance == prependFallback + 'options.instance %>' && options.fallback && options.fallback.instance) {
-        if (options.debug) {
-          console.log('Using fallback instance', options.fallback.instance);
-        }
+      const isPlaceholder = (value, name) => value === '<%= previolet' + String.fromCharCode(46) + name + ' %>';
+      debugLog(options, `%cPreviolet Javascript SDK (v${packageData.version}) instantiated in debug mode`, 'color: #CC00FF');
+      if (options.instance && isPlaceholder(options.instance, 'options.instance') && options.fallback && options.fallback.instance) {
+        debugLog(options, 'Using fallback instance', options.fallback.instance);
         options.instance = options.fallback.instance;
       }
       if (options.tokenFallback && options.tokenOverride) {
         throw 'Cannot define both tokenFallback and tokenOverride';
       }
-      if (options.tokenFallback && options.tokenFallback == prependFallback + 'token.guest %>') {
+      if (options.tokenFallback && isPlaceholder(options.tokenFallback, 'token.guest')) {
         if (options.fallback && options.fallback.tokenFallback) {
-          if (options.debug) {
-            console.log('Using fallback tokenFallback');
-          }
+          debugLog(options, 'Using fallback tokenFallback');
           options.tokenFallback = options.fallback.tokenFallback;
         } else {
-          if (options.debug) {
-            console.log('No fallback tokenFallback provided, defaulting to false');
-          }
+          debugLog(options, 'No fallback tokenFallback provided, defaulting to false');
           options.tokenFallback = false;
         }
       }
-      if (options.tokenOverride && options.tokenOverride == prependFallback + 'token.guest %>') {
+      if (options.tokenOverride && isPlaceholder(options.tokenOverride, 'token.guest')) {
         if (options.fallback && options.fallback.tokenOverride) {
-          if (options.debug) {
-            console.log('Using fallback tokenOverride');
-          }
+          debugLog(options, 'Using fallback tokenOverride');
           options.tokenOverride = options.fallback.tokenOverride;
         } else {
-          if (options.debug) {
-            console.log('No fallback tokenOverride provided, defaulting to false');
-          }
+          debugLog(options, 'No fallback tokenOverride provided, defaulting to false');
           options.tokenOverride = false;
         }
       }
-      if (options.instance == prependFallback + 'options.instance %>') {
+      if (isPlaceholder(options.instance, 'options.instance')) {
         const env = typeof process !== 'undefined' && process && process.env ? process.env : {};
         const envSource = env.PREVIOLET_INSTANCE || env.VUE_APP_PREVIOLET_INSTANCE;
         if (envSource) {
-          if (options.debug) {
-            console.log('Using environment variable as instance');
-          }
+          debugLog(options, 'Using environment variable as instance');
           options.instance = envSource;
-        } else if (options.debug) {
-          console.log('PREVIOLET_INSTANCE or VUE_APP_PREVIOLET_INSTANCE environment variable not found');
+        } else {
+          debugLog(options, 'PREVIOLET_INSTANCE or VUE_APP_PREVIOLET_INSTANCE environment variable not found');
         }
       }
       let token = false;
@@ -1402,265 +1208,225 @@
         return data;
       };
       vm.storageApi = StorageFactory(options);
-      vm.auth = () => {
-        return {
-          GithubAuthProvider: {
-            id: 'github'
-          },
-          GoogleAuthProvider: {
-            id: 'google'
-          },
-          FacebookAuthProvider: {
-            id: 'facebook'
-          },
-          logout: params => {
-            if (!vm.auth().isAuthenticated()) {
-              if (this.options.debug) console.log('There is no authenticated user');
-              return false;
-            }
-            params = params || {};
-            params.preventUserStatePropagation = params.preventUserStatePropagation || false;
-            const data = JSON.stringify({
-              token: vm.token
-            });
-            const options = {
-              method: 'DELETE',
-              data,
-              checkError: false
-            };
-            if (vm.options.debug) console.log('Logging Out');
-            vm.token = false;
-            vm.currentUser = null;
-            vm.storageApi.removeItem(vm.options.tokenName);
-            vm.storageApi.removeItem(vm.options.applicationStorage);
-            vm.storageApi.removeItem(vm.options.userStorage);
-            if (!params.preventUserStatePropagation) {
-              vm.__propagateUserState(false);
-            }
-            return vm.__call('/__/token', options, 'token').then(ret => {
-              return ret;
-            });
-          },
-          loginWithUsernameAndPassword: (name, challenge) => {
-            if (!name) {
-              return Promise.reject(new Error('username required'));
-            }
-            if (!challenge) {
-              return Promise.reject(new Error('password required'));
-            }
-            if (vm.options.debug) {
-              console.log('Logging in');
-            }
-            const data = JSON.stringify({
-              name,
-              challenge,
-              expire: vm.options.userTokenExpiration
-            });
-            const options = {
-              method: 'POST',
-              data
-            };
-            return vm.__call('/__/auth', options).then(ret => {
-              vm.__checkError(vm, ret);
-              if (ret && ret.result && ret.result.emailSent) {
-                return ret.result;
-              }
-              if (vm.options.tokenOverride) {
-                return ret.result;
-              }
-              ret = vm.onAuthDataCallback(ret);
-              vm.__loadAuthenticationDataFromResponse(ret);
-              if (null !== vm.currentUser) {
-                vm.__propagateUserState(vm.currentUser);
-              }
-              return ret.result.data;
-            });
-          },
-          loginWithIdentityProvider: (provider, access_token) => {
-            access_token = access_token || this.lastAccessToken;
-            this.lastAccessToken = access_token;
-            if (this.options.debug) {
-              console.log('Logging in with identity provider', provider);
-            }
-            const params = {
-              access_token
-            };
-            const options = {
-              method: 'POST',
-              params
-            };
-            return this.__call('/__/auth/identity/' + provider, options).then(ret => {
-              this.__checkError(vm, ret);
-              if (!ret.result) {
-                vm.__propagateUserState(false);
-              } else if (ret.result) {
-                if (ret.result.token && ret.result.auth) {
-                  ret = vm.onAuthDataCallback(ret);
-                  vm.__loadAuthenticationDataFromResponse(ret);
-                  vm.__propagateUserState(ret.result.auth);
-                } else {
-                  vm.__propagateUserState(false);
-                }
-              }
-              return ret.result;
-            });
-          },
-          loginWithUsernameAndPin: (name, challenge) => {
-            return vm.auth().loginWithUsernameAndPassword(name, '_pin:' + challenge);
-          },
-          sendLoginPin: name => {
-            return vm.auth().loginWithUsernameAndPassword(name, '_sendEmailPin');
-          },
-          forgotPassword: (name, params) => {
-            if (!name) {
-              return Promise.reject(new Error('username required'));
-            }
-            let origin = params && params.origin ? params.origin : $window.location.origin;
-            let skip_email = params && params.skip_email ? params.skip_email : false;
-            const data = JSON.stringify({
-              name,
-              origin,
-              skip_email
-            });
-            const options = {
-              method: 'POST',
-              data
-            };
-            return vm.__call('/__/auth/reset', options).then(ret => {
-              vm.__checkError(vm, ret);
-              return ret.result;
-            });
-          },
-          forgotPasswordConfirmation: (challenge, confirm_challenge, hash) => {
-            if (!challenge) {
-              return Promise.reject(new Error('challenge required'));
-            }
-            if (!confirm_challenge) {
-              return Promise.reject(new Error('confirm_challenge required'));
-            }
-            if (!hash) {
-              return Promise.reject(new Error('hash required'));
-            }
-            const data = JSON.stringify({
-              challenge,
-              confirm_challenge,
-              hash
-            });
-            const options = {
-              method: 'POST',
-              data
-            };
-            return vm.__call('/__/auth/reset/confirm', options).then(ret => {
-              vm.__checkError(vm, ret);
-              return ret.result;
-            });
-          },
-          registerWithIdentityProvider: (provider, email, access_token, trigger_login) => {
-            access_token = access_token || this.lastAccessToken;
-            trigger_login = trigger_login === undefined ? true : trigger_login;
-            this.lastAccessToken = access_token;
-            const data = {
-              access_token,
-              email,
-              role: 'admin'
-            };
-            const options = {
-              method: 'POST',
-              data
-            };
-            return this.__call('/__/auth/identity/' + provider + '/register', options).then(ret => {
-              this.__checkError(vm, ret);
-              if (trigger_login) {
-                return vm.auth().loginWithIdentityProvider(provider, access_token);
-              } else {
-                return ret;
-              }
-            });
-          },
-          isAuthenticated: () => {
-            let token = this.token;
-            if (typeof token == 'string' && token === 'null') {
-              return false;
-            }
-            if (token) {
-              return true;
-            } else {
-              return false;
-            }
-          },
-          loginAsGuest: () => {
-            const data = JSON.stringify({
-              expire: vm.options.guestTokenExpiration
-            });
-            const options = {
-              method: 'POST',
-              data,
-              checkError: false
-            };
-            return vm.__call('/__/auth/guest', options).catch(e => {
-              if (e instanceof PrevioletError && e.error_code) {
-                return e;
-              }
-              throw e;
-            }).then(ret => {
-              if (ret.error_code) {
-                vm.auth().logout();
-                return;
-              }
-              ret = vm.onAuthDataCallback(ret);
-              vm.__loadAuthenticationDataFromResponse(ret);
-              if (null !== vm.currentUser) {
-                vm.__propagateUserState(vm.currentUser);
-              }
-              return ret.result.data;
-            });
-          },
-          onAuthStateChanged: async callback => {
-            await vm.resourcesToLoad;
-            if (typeof callback == 'function') {
-              if (vm.changeHooks.indexOf(callback) == -1) {
-                if (vm.options.debug) {
-                  console.log('Registered callback function: onAuthStateChanged', callback);
-                }
-                vm.changeHooks.push(callback);
-              } else {
-                if (vm.options.debug) {
-                  console.log('Callback function onAuthStateChanged is already registered', callback);
-                }
-              }
-              let current_user = vm.currentUser;
-              let current_token = vm.token;
-              if (vm.options.debug) {
-                if (current_user && current_token) {
-                  console.log('User is logged in');
-                } else {
-                  console.log('User is not logged in');
-                }
-              }
-              return current_token && current_user ? callback(current_user) : callback(false);
-            } else {
-              if (vm.options.debug) {
-                console.log('User is not logged in');
-              }
-              return false;
-            }
-          },
-          onAuthData: callback => {
-            if (typeof callback == 'function') {
-              vm.onAuthDataCallback = callback;
-              if (vm.options.debug) {
-                console.log('Replacing onAuthData callback with custom one', callback);
-              }
-            }
-          },
-          getToken: () => {
-            return this.db().__getTokenToUse();
-          },
-          getCurrentUser: () => {
-            return this.currentUser;
+      const auth = {
+        GithubAuthProvider: {
+          id: 'github'
+        },
+        GoogleAuthProvider: {
+          id: 'google'
+        },
+        FacebookAuthProvider: {
+          id: 'facebook'
+        },
+        logout: params => {
+          if (!vm.auth().isAuthenticated()) {
+            debugLog(this.options, 'There is no authenticated user');
+            return false;
           }
-        };
+          params = params || {};
+          params.preventUserStatePropagation = params.preventUserStatePropagation || false;
+          const data = JSON.stringify({
+            token: vm.token
+          });
+          const options = {
+            method: 'DELETE',
+            data,
+            checkError: false
+          };
+          debugLog(vm.options, 'Logging Out');
+          vm.token = false;
+          vm.currentUser = null;
+          vm.storageApi.removeItem(vm.options.tokenName);
+          vm.storageApi.removeItem(vm.options.applicationStorage);
+          vm.storageApi.removeItem(vm.options.userStorage);
+          if (!params.preventUserStatePropagation) {
+            vm.__propagateUserState(false);
+          }
+          return vm.__call('/__/token', options, 'token').then(ret => {
+            return ret;
+          });
+        },
+        loginWithUsernameAndPassword: (name, challenge) => {
+          if (!name) {
+            return Promise.reject(new Error('username required'));
+          }
+          if (!challenge) {
+            return Promise.reject(new Error('password required'));
+          }
+          debugLog(vm.options, 'Logging in');
+          const data = JSON.stringify({
+            name,
+            challenge,
+            expire: vm.options.userTokenExpiration
+          });
+          const options = {
+            method: 'POST',
+            data
+          };
+          return vm.__call('/__/auth', options).then(ret => {
+            if (ret && ret.result && ret.result.emailSent) {
+              return ret.result;
+            }
+            if (vm.options.tokenOverride) {
+              return ret.result;
+            }
+            return vm.__applyLogin(ret).result.data;
+          });
+        },
+        loginWithIdentityProvider: (provider, access_token) => {
+          access_token = access_token || this.lastAccessToken;
+          this.lastAccessToken = access_token;
+          debugLog(this.options, 'Logging in with identity provider', provider);
+          const params = {
+            access_token
+          };
+          const options = {
+            method: 'POST',
+            params
+          };
+          return this.__call('/__/auth/identity/' + provider, options).then(ret => {
+            if (!ret.result) {
+              vm.__propagateUserState(false);
+            } else if (ret.result) {
+              if (ret.result.token && ret.result.auth) {
+                ret = vm.__applyLogin(ret);
+              } else {
+                vm.__propagateUserState(false);
+              }
+            }
+            return ret.result;
+          });
+        },
+        loginWithUsernameAndPin: (name, challenge) => {
+          return vm.auth().loginWithUsernameAndPassword(name, '_pin:' + challenge);
+        },
+        sendLoginPin: name => {
+          return vm.auth().loginWithUsernameAndPassword(name, '_sendEmailPin');
+        },
+        forgotPassword: (name, params) => {
+          if (!name) {
+            return Promise.reject(new Error('username required'));
+          }
+          let origin = params && params.origin ? params.origin : $window.location.origin;
+          let skip_email = params && params.skip_email ? params.skip_email : false;
+          const data = JSON.stringify({
+            name,
+            origin,
+            skip_email
+          });
+          const options = {
+            method: 'POST',
+            data
+          };
+          return vm.__call('/__/auth/reset', options).then(ret => ret.result);
+        },
+        forgotPasswordConfirmation: (challenge, confirm_challenge, hash) => {
+          if (!challenge) {
+            return Promise.reject(new Error('challenge required'));
+          }
+          if (!confirm_challenge) {
+            return Promise.reject(new Error('confirm_challenge required'));
+          }
+          if (!hash) {
+            return Promise.reject(new Error('hash required'));
+          }
+          const data = JSON.stringify({
+            challenge,
+            confirm_challenge,
+            hash
+          });
+          const options = {
+            method: 'POST',
+            data
+          };
+          return vm.__call('/__/auth/reset/confirm', options).then(ret => ret.result);
+        },
+        registerWithIdentityProvider: (provider, email, access_token, trigger_login) => {
+          access_token = access_token || this.lastAccessToken;
+          trigger_login = trigger_login === undefined ? true : trigger_login;
+          this.lastAccessToken = access_token;
+          const data = {
+            access_token,
+            email,
+            role: 'admin'
+          };
+          const options = {
+            method: 'POST',
+            data
+          };
+          return this.__call('/__/auth/identity/' + provider + '/register', options).then(ret => {
+            if (trigger_login) {
+              return vm.auth().loginWithIdentityProvider(provider, access_token);
+            } else {
+              return ret;
+            }
+          });
+        },
+        isAuthenticated: () => {
+          let token = this.token;
+          if (typeof token == 'string' && token === 'null') {
+            return false;
+          }
+          if (token) {
+            return true;
+          } else {
+            return false;
+          }
+        },
+        loginAsGuest: () => {
+          const data = JSON.stringify({
+            expire: vm.options.guestTokenExpiration
+          });
+          const options = {
+            method: 'POST',
+            data,
+            checkError: false
+          };
+          return vm.__call('/__/auth/guest', options).catch(e => {
+            if (e instanceof PrevioletError && e.error_code) {
+              return e;
+            }
+            throw e;
+          }).then(ret => {
+            if (ret.error_code) {
+              vm.auth().logout();
+              return;
+            }
+            return vm.__applyLogin(ret).result.data;
+          });
+        },
+        onAuthStateChanged: async callback => {
+          await vm.resourcesToLoad;
+          if (typeof callback == 'function') {
+            if (vm.changeHooks.indexOf(callback) == -1) {
+              debugLog(vm.options, 'Registered callback function: onAuthStateChanged', callback);
+              vm.changeHooks.push(callback);
+            } else {
+              debugLog(vm.options, 'Callback function onAuthStateChanged is already registered', callback);
+            }
+            let current_user = vm.currentUser;
+            let current_token = vm.token;
+            debugLog(vm.options, current_user && current_token ? 'User is logged in' : 'User is not logged in');
+            return current_token && current_user ? callback(current_user) : callback(false);
+          } else {
+            debugLog(vm.options, 'User is not logged in');
+            return false;
+          }
+        },
+        onAuthData: callback => {
+          if (typeof callback == 'function') {
+            vm.onAuthDataCallback = callback;
+            debugLog(vm.options, 'Replacing onAuthData callback with custom one', callback);
+          }
+        },
+        getToken: () => {
+          return this.db().__getTokenToUse();
+        },
+        getCurrentUser: () => {
+          return this.currentUser;
+        }
       };
+      vm.auth = () => auth;
       Object.defineProperties(vm, {
         token: {
           get() {
@@ -1709,9 +1475,7 @@
           },
           set(value) {
             browserIdentification = value;
-            if (options.debug) {
-              console.log('Setting brower identification', value);
-            }
+            debugLog(options, 'Setting brower identification', value);
             if (value) {
               value.ts = value.ts || Date.now();
               value.rnd = value.rnd || generateRandomNumber(100000, 999999);
@@ -1722,27 +1486,27 @@
           }
         }
       });
-      let __db = new Database(vm).addToErrorChain(vm, vm.__checkError);
+      let __db = new Database(vm);
       vm.db = () => {
         return __db;
       };
-      let __functions = new Functions(vm).addToErrorChain(vm, vm.__checkError);
+      let __functions = new Functions(vm);
       vm.functions = () => {
         return __functions;
       };
-      let __storage = new Storage(vm).addToErrorChain(vm, vm.__checkError);
+      let __storage = new Storage(vm);
       vm.storage = () => {
         return __storage;
       };
-      let __remoteConfig = new RemoteConfig(vm).addToErrorChain(vm, vm.__checkError);
+      let __remoteConfig = new RemoteConfig(vm);
       vm.remoteConfig = () => {
         return __remoteConfig;
       };
-      let __bucket = new Bucket(vm).addToErrorChain(vm, vm.__checkError);
+      let __bucket = new Bucket(vm);
       vm.bucket = () => {
         return __bucket;
       };
-      let __trace = new Trace(vm).addToErrorChain(vm, vm.__checkError);
+      let __trace = new Trace(vm);
       vm.trace = () => {
         return __trace;
       };
@@ -1774,21 +1538,15 @@
         vm.browserIdentification = _browserIdentification;
         if (!vm.browserIdentification) {
           vm.browserIdentification = _objectSpread2({}, baseline_identification);
-          if (vm.options.debug) {
-            console.log('Generating browser identification', vm.browserIdentification);
-          }
+          debugLog(vm.options, 'Generating browser identification', vm.browserIdentification);
         } else {
-          if (vm.options.debug) {
-            console.log('Browser identification exists: ', vm.browserIdentification);
-          }
+          debugLog(vm.options, 'Browser identification exists: ', vm.browserIdentification);
           let match = _objectSpread2(_objectSpread2({}, baseline_identification), {}, {
             ts: vm.browserIdentification.ts,
             rnd: vm.browserIdentification.rnd
           });
           if (JSON.stringify(match) != JSON.stringify(vm.browserIdentification)) {
-            if (vm.options.debug) {
-              console.log('Browser identification changed, renewing', match);
-            }
+            debugLog(vm.options, 'Browser identification changed, renewing', match);
             vm.browserIdentification = match;
           }
         }
@@ -1806,9 +1564,7 @@
     updateOptions(overrideOptions) {
       const vm = this;
       vm.options = Object.assign({}, vm.options, overrideOptions);
-      if (vm.options.debug) {
-        console.log('Updated SDK Options');
-      }
+      debugLog(vm.options, 'Updated SDK Options');
     }
     __propagateUserState(userState) {
       const vm = this;
@@ -1816,31 +1572,31 @@
         return;
       }
       vm.changeHooks.forEach(func => {
-        if (vm.options.debug) {
-          console.log('Triggering onAuthStateChanged callback');
-        }
+        debugLog(vm.options, 'Triggering onAuthStateChanged callback');
         func(userState);
       });
+    }
+    __applyLogin(ret) {
+      ret = this.onAuthDataCallback(ret);
+      this.__loadAuthenticationDataFromResponse(ret);
+      if (null !== this.currentUser) {
+        this.__propagateUserState(this.currentUser);
+      }
+      return ret;
     }
     __loadAuthenticationDataFromResponse(ret) {
       if (this.options.tokenOverride) {
         return;
       }
       if (ret.result.token) {
-        if (this.options.debug) {
-          console.log('Saving token');
-        }
+        debugLog(this.options, 'Saving token');
         this.token = ret.result.token;
       }
       if (ret.result.auth) {
-        if (this.options.debug) {
-          console.log('Saving user details');
-        }
+        debugLog(this.options, 'Saving user details');
         this.currentUser = ret.result.auth;
       } else {
-        if (this.options.debug) {
-          console.log('Saving default guest details');
-        }
+        debugLog(this.options, 'Saving default guest details');
         this.currentUser = {
           name: 'Guest',
           username: 'guest',
@@ -1850,13 +1606,9 @@
       if (ret.result.data) {
         if (ret.result.data[this.options.instance] && ret.result.data[this.options.instance].instance_data) {
           this.currentApp = ret.result.data[this.options.instance].instance_data;
-          if (this.options.debug) {
-            console.log('Saving application details');
-          }
+          debugLog(this.options, 'Saving application details');
         } else {
-          if (this.options.debug) {
-            console.log('Application details not available');
-          }
+          debugLog(this.options, 'Application details not available');
         }
       }
     }
@@ -1875,9 +1627,7 @@
     }
     __checkError(context, response) {
       if (response.error) {
-        if (context.options.debug) {
-          console.log('%cBackend error', 'color: #FF3333', response.error_code);
-        }
+        debugLog(context.options, '%cBackend error', 'color: #FF3333', response.error_code);
         let logout_on_errors = [apiErrors.NO_TOKEN, apiErrors.TOKEN_DOESNT_MATCH_INSTANCE, apiErrors.TOKEN_EXPIRED, apiErrors.INVALID_TOKEN];
         if (!context.options.tokenOverride && response.error_code && logout_on_errors.indexOf(parseInt(response.error_code)) != -1) {
           const userData = context.user().data;
@@ -1895,9 +1645,7 @@
       options = options || {};
       let req_id = this.options.reqIndex++;
       let endpoint = getBaseUrl(this.options, instance) + url;
-      if (this.options.debug) {
-        console.log(`> Request (${req_id})`, options.method, endpoint);
-      }
+      debugLog(this.options, `> Request (${req_id})`, options.method, endpoint);
       return request({
         url: endpoint,
         method: options.method,

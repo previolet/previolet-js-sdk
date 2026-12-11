@@ -12,7 +12,7 @@ For an AI coding assistant or a developer working in `/Users/vioreldram/Work/pre
 | w0 Preconditions and branch | Done |
 | w1 Guard tests for every public call | Done |
 | w2 Bug fixes | Done |
-| w3 Simpler code (no behaviour change) | Not started |
+| w3 Simpler code (no behaviour change) | Done |
 | w4 Lighter build and repository | Not started |
 | w5 Release (with the user) | Not started |
 
@@ -273,7 +273,8 @@ None needs a network.
 |---|---|---|
 | w0 | `487d5e3` | Branch `fix/2.0.1` made from `v2` at `b0d6b1d`. One worktree; no other session working in this repository. `scripts/staging-check.mjs` left untracked. |
 | w1 | `0695872` | `test/calls.test.js`: 23 tests, all passing on unchanged `src/` at the first run, so every expected value is what v2 does. `npm test`: 90 passed (7 files). `npm run build` passed with no change to `dist/`. §2 step 1 walked: the five lines. 8 `// BUG` marks (B1, B2, B3, B4, B5, B7, B8, B9; the B3 mark covers the two `registerWithIdentityProvider` tests). B6 and B10 have no guard test: `generateRandomNumber` and the three empty methods are not in the call table. |
-| w2 | (this commit) | `test/fixes.test.js`: 11 tests (B3 has two), each named as in §5; all 11 failed on the w1 source (checked by stashing `src/`) and pass now. `npm test`: 101 passed (8 files). Guard tests changed: exactly the 8 marked `// BUG` (getDistinct, update on user, getOne, messages add/notify/get/delete, messages with no collection, remoteConfig().get, getRemoteConfig, registerWithIdentityProvider); no `// BUG` mark is left. CHANGELOG 2.0.1 entry added. `npm run build` passed. §2 step 1 walked: the five lines. |
+| w2 | `ed0b252` | `test/fixes.test.js`: 11 tests (B3 has two), each named as in §5; all 11 failed on the w1 source (checked by stashing `src/`) and pass now. `npm test`: 101 passed (8 files). Guard tests changed: exactly the 8 marked `// BUG` (getDistinct, update on user, getOne, messages add/notify/get/delete, messages with no collection, remoteConfig().get, getRemoteConfig, registerWithIdentityProvider); no `// BUG` mark is left. CHANGELOG 2.0.1 entry added. `npm run build` passed. §2 step 1 walked: the five lines. |
+| w3 | (this commit) | `npm test`: 101 passed (8 files); `git diff --stat HEAD~1 -- test` is empty (no test file changed). §6 checks: item 4 finds nothing; item 5 finds exactly the 3 lines (definition in `src/index.js`, `PrevioletSDK.__call`, `Base.__call`); item 6 finds only `debugLog` in `src/utils.js`. `src/apis/database.js` went from 355 to 171 lines, `src/apis/base.js` from 135 to 78, `src/index.js` from 860 to 786. `npm run build` passed. §2 step 1 walked: the five lines. |
 
 ### Differences from this plan
 
@@ -286,3 +287,9 @@ None needs a network.
 | w2 | In B9, each of the four methods checks for a selected collection when it is called, not when `messages()` is called. | The methods read `vm.currentDatabase` at call time anyway; this keeps the check and the use together. |
 | w2 | `remoteConfig().get()` returns `{ ...defaultConfig }` (a copy) also when the answer is not an object, as Step 2.1 says; the B2 test checks both branches. | — |
 | w2 | The guard tests' header comment was reworded (it described the `// BUG` marks, now gone). | — |
+| w3 | `storage.js`'s `if (options.debug && options.localStorageAsync)` became `if (options.localStorageAsync) { debugLog(options, ...) }`. | So that §6 item 6 finds `options.debug` only in `debugLog`; same output. |
+| w3 | The two nested debug logs in `onAuthStateChanged` became one `debugLog(vm.options, current_user && current_token ? 'User is logged in' : 'User is not logged in')`. | Same output, one helper call. |
+| w3 | `Base.__checkError`'s debug log "Propagating error" is gone with the method; the SDK's own "Backend error" debug log still prints for every refused request. | Step 3.2 removes `Base.__checkError`. |
+| w3 | `isPlaceholder` compares with `===` where the code had `==`. | As Step 3.4 writes it; the options are strings, so nothing changes in practice. |
+| w3 | `messages()` shares one check (`check(id)`: collection selected, then record id) across its four methods; the empty `constructor(sdk) { super(sdk) }` of `Storage`, `Functions`, `RemoteConfig` and `Trace` is removed, as are unused `const vm = this` lines. | Same shape as Step 3.1 asks for; same behaviour (the guard tests pass unchanged). |
+| w3 | Removing the `__checkError(…, ret)` calls (P7) also removes a `TypeError` that `getRaw` would have thrown on an answer of JSON `null`; it now returns `null`. | Edge case of P7: `null.error` threw. No real answer is `null`. |

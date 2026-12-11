@@ -8,22 +8,12 @@ export default class Database extends Base {
   }
 
   serverInfo() {
-    const options = {
-      method: 'GET',
-    }
-
-    return this.__call('/__/server', options).then(ret => ret.result)
+    return this.__call('/__/server', { method: 'GET' }).then(ret => ret.result)
   }
 
   getAll() {
-    const options = {
-      method: 'GET',
-    }
-
-    return this.__call('/__/index', options).then(ret => {
-      this.__checkError(this, ret)
-      return ret && ret.result && ret.result.objects ? ret.result.objects : []
-    })
+    return this.__call('/__/index', { method: 'GET' })
+      .then(ret => ret && ret.result && ret.result.objects ? ret.result.objects : [])
   }
 
   select(database) {
@@ -36,295 +26,119 @@ export default class Database extends Base {
   }
 
   add(data) {
-    data = data || {}
-
-    const options = {
-      method: 'POST',
-      data,
-    }
-
-    return this.__callDatabase(options).then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : ret
-    })
+    return this.__callDatabase('POST', '', { data: data || {} }).then(resultOrAnswer)
   }
 
   getRaw(params, fieldProjection) {
-    let append = ''
-    params = params || {}
-
-    if (fieldProjection) {
-      append = '?' + urlSerializeObject(fieldProjection, '_fields')
-    }
-
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options, append).then(ret => {
-      this.__checkError(this, ret)
-      return ret
-    })
+    const append = fieldProjection ? '?' + urlSerializeObject(fieldProjection, '_fields') : ''
+    return this.__callDatabase('GET', append, { params: params || {} })
   }
 
   get(params, fieldProjection) {
-    return this.getRaw(params, fieldProjection).then(ret => {
-      return ret.result ? ret.result : []
-    })
+    return this.getRaw(params, fieldProjection).then(resultOrEmpty)
   }
 
   getOne(params) {
-    params = { ...(params || {}), _limit: 1 }
-
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options).then(ret => {
-      this.__checkError(this, ret)
-      return ret.result && ret.result[0] ? ret.result[0] : false
-    })
+    return this.__callDatabase('GET', '', { params: { ...(params || {}), _limit: 1 } })
+      .then(ret => ret.result && ret.result[0] ? ret.result[0] : false)
   }
 
   getCount(params) {
-    params = params || {}
-
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options, '/count').then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? parseInt(ret.result) : 0
-    })
+    return this.__callDatabase('GET', '/count', { params: params || {} }).then(ret => ret.result ? parseInt(ret.result) : 0)
   }
 
   update(id, data) {
-    data = data || {}
+    return this.__callDatabase('PUT', '/' + id, { data: data || {} }).then(ret => {
+      const user = this.sdk.currentUser
+      const result = ret.result
 
-    const options = {
-      method: 'PUT',
-      data,
-    }
-
-    return this.__callDatabase(options, '/' + id).then(ret => {
-      this.__checkError(this, ret)
-
-      if (
-        this.currentDatabase == 'user' && 
-        this.sdk.currentUser &&
-        id == this.sdk.currentUser._id && 
-        ret.result && 
-        ret.result.update && 
-        ret.result.data &&
-        ret.result.data._id == id) {
-        this.sdk.currentUser = ret.result.data
+      // Keep the signed-in user's own record current.
+      if (this.currentDatabase == 'user' && user && id == user._id && result && result.update && result.data && result.data._id == id) {
+        this.sdk.currentUser = result.data
       }
 
-      return ret.result ? ret.result : ret
+      return resultOrAnswer(ret)
     })
   }
 
   updateByFieldValue(field, value, data) {
-    data = data || {}
-
-    const options = {
-      method: 'PUT',
-      data,
-    }
-
-    return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/' + encodeURIComponent(value)).then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : ret
-    })
+    return this.__callDatabase('PUT', fieldValuePath(field, value), { data: data || {} }).then(resultOrAnswer)
   }
 
   delete(id) {
-    const options = {
-      method: 'DELETE',
-    }
-
-    return this.__callDatabase(options, '/' + id).then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : ret
-    })
+    return this.__callDatabase('DELETE', '/' + id).then(resultOrAnswer)
   }
 
   deleteByFieldValue(field, value) {
-    const options = {
-      method: 'DELETE',
-    }
-
-    return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/' + encodeURIComponent(value)).then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : ret
-    })
+    return this.__callDatabase('DELETE', fieldValuePath(field, value)).then(resultOrAnswer)
   }
 
   getFields(params) {
-    params = params || {}
-
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options, '/structure/fields').then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : []
-    })
+    return this.__callDatabase('GET', '/structure/fields', { params: params || {} }).then(resultOrEmpty)
   }
 
   getStructure(params) {
-    params = params || {}
-
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options, '/structure').then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : []
-    })
+    return this.__callDatabase('GET', '/structure', { params: params || {} }).then(resultOrEmpty)
   }
 
   getFilters(params) {
-    params = params || {}
-
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options, '/structure/filters').then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : []
-    })
+    return this.__callDatabase('GET', '/structure/filters', { params: params || {} }).then(resultOrEmpty)
   }
 
   getViews(params) {
-    params = params || {}
-
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options, '/structure/views').then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : []
-    })
+    return this.__callDatabase('GET', '/structure/views', { params: params || {} }).then(resultOrEmpty)
   }
 
   getDistinct(field, params) {
-    const options = {
-      method: 'GET',
-      params,
-    }
-
-    return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/distinct').then(ret => {
-      this.__checkError(this, ret)
-      return ret.result ? ret.result : ret
-    })
+    return this.__callDatabase('GET', '/' + encodeURIComponent(field) + '/distinct', { params }).then(resultOrAnswer)
   }
 
   messages() {
     const vm = this
 
-    const noDatabase = () => Promise.reject(new Error('Please select a database'))
+    // Each call checks that a collection is selected and that a record id is given.
+    const check = id => {
+      if (null === vm.currentDatabase) {
+        return Promise.reject(new Error('Please select a database'))
+      }
+
+      if (! id) {
+        return Promise.reject(new Error('Please specify a record Id'))
+      }
+
+      return null
+    }
 
     return {
       add(id, message) {
-        if (null === vm.currentDatabase) {
-          return noDatabase()
-        }
-
-        if (! id) {
-          return Promise.reject(new Error('Please specify a record Id'))
-        }
-
-        let data = {
-          database: vm.currentDatabase,
-          record_id: id,
-          message,
-        }
-
-        const options = {
+        return check(id) || vm.__call('/__/message-stream', {
           method: 'POST',
-          data,
-        }
-
-        return vm.__call(`/__/message-stream`, options).then(ret => ret.result || [])
+          data: { database: vm.currentDatabase, record_id: id, message },
+        }).then(ret => ret.result || [])
       },
 
       notify(id, email, message, type) {
-        if (null === vm.currentDatabase) {
-          return noDatabase()
-        }
-
-        if (! id) {
-          return Promise.reject(new Error('Please specify a record Id'))
-        }
-
-        type = type || 'mention'
-
-        let data = {
-          database: vm.currentDatabase,
-          record_id: id,
-          message: {
-            content: [ message ],
-          },
-          from: vm.sdk.currentUser,
-          to: {
-            email,
-          },
-          type,
-        }
-
-        const options = {
+        return check(id) || vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}/notify`, {
           method: 'POST',
-          data,
-        }
-
-        return vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}/notify`, options).then(ret => ret.result || [])
+          data: {
+            database: vm.currentDatabase,
+            record_id: id,
+            message: { content: [ message ] },
+            from: vm.sdk.currentUser,
+            to: { email },
+            type: type || 'mention',
+          },
+        }).then(ret => ret.result || [])
       },
 
       get(id, params) {
-        if (null === vm.currentDatabase) {
-          return noDatabase()
-        }
-
-        if (! id) {
-          return Promise.reject(new Error('Please specify a record Id'))
-        }
-
-        const options = {
-          method: 'GET',
-          params,
-        }
-
-        return vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}`, options).then(ret => ret.result || [])
+        return check(id) || vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}`, { method: 'GET', params })
+          .then(ret => ret.result || [])
       },
 
       delete(id) {
-        if (null === vm.currentDatabase) {
-          return noDatabase()
-        }
-
-        if (! id) {
-          return Promise.reject(new Error('Please specify a record Id'))
-        }
-
-        const options = {
-          method: 'DELETE',
-        }
-
-        return vm.__call(`/__/message-stream/${id}`, options).then(ret => ret.result)
-      }
+        return check(id) || vm.__call(`/__/message-stream/${id}`, { method: 'DELETE' }).then(ret => ret.result)
+      },
     }
   }
 
@@ -343,13 +157,15 @@ export default class Database extends Base {
     } while (response.length == _limit)
   }
 
-  __callDatabase(options, append) {
-    append = append || ''
-
+  __callDatabase(method, append, { params, data } = {}) {
     if (null === this.currentDatabase) {
       return Promise.reject(new Error('Please select a database'))
     }
 
-    return this.__call('/' + this.currentDatabase + append, options)
+    return this.__call('/' + this.currentDatabase + (append || ''), { method, params, data })
   }
 }
+
+const resultOrAnswer = ret => ret.result ? ret.result : ret
+const resultOrEmpty = ret => ret.result ? ret.result : []
+const fieldValuePath = (field, value) => '/' + encodeURIComponent(field) + '/' + encodeURIComponent(value)
