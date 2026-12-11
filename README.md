@@ -100,4 +100,8 @@ const sdk = new PrevioletSDK({ instance: 'cfake', baseUrl: fake.baseUrl, fetch: 
 
 See [testing/README.md](testing/README.md) for what it imitates.
 
+## Building and the demo
+
+`npm run build` writes `dist/` and `demo/previolet-sdk.js`; they are not committed, and `npm pack` and `npm publish` build them first. To try the demo, run `npm run build`, then serve `demo/` with any static server, for example `python3 -m http.server -d demo 9010`.
+
 [home]: https://previolet.com

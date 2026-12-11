@@ -13,7 +13,7 @@ For an AI coding assistant or a developer working in `/Users/vioreldram/Work/pre
 | w1 Guard tests for every public call | Done |
 | w2 Bug fixes | Done |
 | w3 Simpler code (no behaviour change) | Done |
-| w4 Lighter build and repository | Not started |
+| w4 Lighter build and repository | Done |
 | w5 Release (with the user) | Not started |
 
 ## §0 How to work
@@ -274,7 +274,8 @@ None needs a network.
 | w0 | `487d5e3` | Branch `fix/2.0.1` made from `v2` at `b0d6b1d`. One worktree; no other session working in this repository. `scripts/staging-check.mjs` left untracked. |
 | w1 | `0695872` | `test/calls.test.js`: 23 tests, all passing on unchanged `src/` at the first run, so every expected value is what v2 does. `npm test`: 90 passed (7 files). `npm run build` passed with no change to `dist/`. §2 step 1 walked: the five lines. 8 `// BUG` marks (B1, B2, B3, B4, B5, B7, B8, B9; the B3 mark covers the two `registerWithIdentityProvider` tests). B6 and B10 have no guard test: `generateRandomNumber` and the three empty methods are not in the call table. |
 | w2 | `ed0b252` | `test/fixes.test.js`: 11 tests (B3 has two), each named as in §5; all 11 failed on the w1 source (checked by stashing `src/`) and pass now. `npm test`: 101 passed (8 files). Guard tests changed: exactly the 8 marked `// BUG` (getDistinct, update on user, getOne, messages add/notify/get/delete, messages with no collection, remoteConfig().get, getRemoteConfig, registerWithIdentityProvider); no `// BUG` mark is left. CHANGELOG 2.0.1 entry added. `npm run build` passed. §2 step 1 walked: the five lines. |
-| w3 | (this commit) | `npm test`: 101 passed (8 files); `git diff --stat HEAD~1 -- test` is empty (no test file changed). §6 checks: item 4 finds nothing; item 5 finds exactly the 3 lines (definition in `src/index.js`, `PrevioletSDK.__call`, `Base.__call`); item 6 finds only `debugLog` in `src/utils.js`. `src/apis/database.js` went from 355 to 171 lines, `src/apis/base.js` from 135 to 78, `src/index.js` from 860 to 786. `npm run build` passed. §2 step 1 walked: the five lines. |
+| w3 | `e797148` | `npm test`: 101 passed (8 files); `git diff --stat HEAD~1 -- test` is empty (no test file changed). §6 checks: item 4 finds nothing; item 5 finds exactly the 3 lines (definition in `src/index.js`, `PrevioletSDK.__call`, `Base.__call`); item 6 finds only `debugLog` in `src/utils.js`. `src/apis/database.js` went from 355 to 171 lines, `src/apis/base.js` from 135 to 78, `src/index.js` from 860 to 786. `npm run build` passed. §2 step 1 walked: the five lines. |
+| w4 | (this commit) | `npm test` (with `dist/` and `demo/previolet-sdk.js` deleted first): 101 passed (8 files). §2 step 1: the five lines. §2 step 2: `rm -rf dist && npm pack --dry-run --json` lists 7 `dist/` paths (built by `prepack`); the packed list also has `testing/`, both `index.d.*`, `README.md`, `LICENSE`, and no `src/` or `test/`. §2 step 3: after `npm run build`, `git status --short` shows only `?? scripts/staging-check.mjs` (left untracked on purpose; the build outputs are ignored). `grep -rn "babel\|webpack" package.json rollup.config.js` finds nothing; `git ls-files dist` is empty. `dist/previolet-sdk.min.js` is 27,813 bytes. `npm install` after removing the dev dependencies only removed packages. |
 
 ### Differences from this plan
 
@@ -293,3 +294,8 @@ None needs a network.
 | w3 | `isPlaceholder` compares with `===` where the code had `==`. | As Step 3.4 writes it; the options are strings, so nothing changes in practice. |
 | w3 | `messages()` shares one check (`check(id)`: collection selected, then record id) across its four methods; the empty `constructor(sdk) { super(sdk) }` of `Storage`, `Functions`, `RemoteConfig` and `Trace` is removed, as are unused `const vm = this` lines. | Same shape as Step 3.1 asks for; same behaviour (the guard tests pass unchanged). |
 | w3 | Removing the `__checkError(…, ret)` calls (P7) also removes a `TypeError` that `getRaw` would have thrown on an answer of JSON `null`; it now returns `null`. | Edge case of P7: `null.error` threw. No real answer is `null`. |
+| w4 | Added `"pretest": "npm run build"`. | Without `dist/` (any fresh clone, now that it is not committed) `npm test` failed: `test/package.test.js` checks that every `exports` target exists. The build takes about 0.3 s without Babel. |
+| w4 | The README never mentioned `npm run dev`, so a short "Building and the demo" section was added instead, with the static-server command. | P10 says the README tells how to serve `demo/`. |
+| w4 | `dist/previolet-sdk.min.js` is 27,813 bytes, not the 30,985 of P8. | P8 was measured on a copy of `v2`; w3 made the code shorter. |
+| w4 | `package-lock.json` still lists `@babel/code-frame`, `@babel/highlight` and `@babel/helper-validator-identifier`. | Dependencies of `eslint` and `rollup-plugin-terser`; the plan's grep covers only `package.json` and `rollup.config.js`. |
+| w4 | §2 step 3 shows one line, `?? scripts/staging-check.mjs`, not an empty output. | That file is left untracked on purpose (§0); everything the build writes is ignored. |

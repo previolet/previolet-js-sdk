@@ -14,6 +14,9 @@ Bug fixes carried over from 1.x. Nothing changes for code that worked.
 - `db().messages().notify(...)` sends the signed-in user as `from`; it was always missing.
 - `db().messages()` with no collection selected returns its four methods, each rejecting with "Please select a database"; it returned a rejected promise, so `messages().add(...)` threw a `TypeError`.
 - The empty `db().fieldExists()`, `db().addField()` and `db().getDistinctCount()` are removed; they did nothing and returned `undefined`.
+- Babel is removed from the build, which now needs Node 18 or later, like the SDK.
+- webpack (and the `dev` script) is removed: serve `demo/` with any static server.
+- `dist/` is built when packing instead of being committed.
 
 ## 2.0.0
 
