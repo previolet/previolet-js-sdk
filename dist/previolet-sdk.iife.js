@@ -165,7 +165,7 @@ var PrevioletSDK = (function (exports) {
   function generateRandomNumber(from, to) {
     from = from || 100;
     to = to || 999;
-    return Math.floor(Math.random() * to + from);
+    return Math.floor(Math.random() * (to - from + 1)) + from;
   }
   function urlSerializeObject(obj, prefix) {
     var str = [],
@@ -832,8 +832,9 @@ var PrevioletSDK = (function (exports) {
       });
     }
     getOne(params) {
-      params = params || {};
-      params._limit = 1;
+      params = _objectSpread2(_objectSpread2({}, params || {}), {}, {
+        _limit: 1
+      });
       const options = {
         method: 'GET',
         params
@@ -862,7 +863,7 @@ var PrevioletSDK = (function (exports) {
       };
       return this.__callDatabase(options, '/' + id).then(ret => {
         this.__checkError(this, ret);
-        if (this.currentDatabase == 'user' && id == this.sdk.currentUser._id && ret.result && ret.result.update && ret.result.data && ret.result.data._id == id) {
+        if (this.currentDatabase == 'user' && this.sdk.currentUser && id == this.sdk.currentUser._id && ret.result && ret.result.update && ret.result.data && ret.result.data._id == id) {
           this.sdk.currentUser = ret.result.data;
         }
         return ret.result ? ret.result : ret;
@@ -897,8 +898,6 @@ var PrevioletSDK = (function (exports) {
         return ret.result ? ret.result : ret;
       });
     }
-    fieldExists(name) {}
-    addField(params) {}
     getFields(params) {
       params = params || {};
       const options = {
@@ -945,7 +944,8 @@ var PrevioletSDK = (function (exports) {
     }
     getDistinct(field, params) {
       const options = {
-        method: 'GET'
+        method: 'GET',
+        params
       };
       return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/distinct').then(ret => {
         this.__checkError(this, ret);
@@ -954,11 +954,12 @@ var PrevioletSDK = (function (exports) {
     }
     messages() {
       const vm = this;
-      if (null === vm.currentDatabase) {
-        return Promise.reject(new Error('Please select a database'));
-      }
+      const noDatabase = () => Promise.reject(new Error('Please select a database'));
       return {
         add(id, message) {
+          if (null === vm.currentDatabase) {
+            return noDatabase();
+          }
           if (!id) {
             return Promise.reject(new Error('Please specify a record Id'));
           }
@@ -974,6 +975,9 @@ var PrevioletSDK = (function (exports) {
           return vm.__call(`/__/message-stream`, options).then(ret => ret.result || []);
         },
         notify(id, email, message, type) {
+          if (null === vm.currentDatabase) {
+            return noDatabase();
+          }
           if (!id) {
             return Promise.reject(new Error('Please specify a record Id'));
           }
@@ -984,7 +988,7 @@ var PrevioletSDK = (function (exports) {
             message: {
               content: [message]
             },
-            from: vm.currentUser,
+            from: vm.sdk.currentUser,
             to: {
               email
             },
@@ -997,6 +1001,9 @@ var PrevioletSDK = (function (exports) {
           return vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}/notify`, options).then(ret => ret.result || []);
         },
         get(id, params) {
+          if (null === vm.currentDatabase) {
+            return noDatabase();
+          }
           if (!id) {
             return Promise.reject(new Error('Please specify a record Id'));
           }
@@ -1007,6 +1014,9 @@ var PrevioletSDK = (function (exports) {
           return vm.__call(`/__/message-stream/${vm.currentDatabase}/${id}`, options).then(ret => ret.result || []);
         },
         delete(id) {
+          if (null === vm.currentDatabase) {
+            return noDatabase();
+          }
           if (!id) {
             return Promise.reject(new Error('Please specify a record Id'));
           }
@@ -1017,7 +1027,6 @@ var PrevioletSDK = (function (exports) {
         }
       };
     }
-    getDistinctCount(field, params) {}
     iterator(params, fieldProjection) {
       var _this = this;
       return _wrapAsyncGenerator(function* () {
@@ -1126,13 +1135,9 @@ var PrevioletSDK = (function (exports) {
       };
       return this.__call('/__/remote-config', options).then(config => {
         if (typeof config == 'object') {
-          var merge_config = vm.sdk.options.defaultConfig;
-          Object.keys(config).forEach(key => {
-            merge_config[key] = config[key];
-          });
-          return merge_config;
+          return _objectSpread2(_objectSpread2({}, vm.sdk.options.defaultConfig), config);
         } else {
-          return vm.sdk.options.defaultConfig;
+          return _objectSpread2({}, vm.sdk.options.defaultConfig);
         }
       });
     }
@@ -1549,7 +1554,7 @@ var PrevioletSDK = (function (exports) {
           },
           registerWithIdentityProvider: (provider, email, access_token, trigger_login) => {
             access_token = access_token || this.lastAccessToken;
-            trigger_login = trigger_login || true;
+            trigger_login = trigger_login === undefined ? true : trigger_login;
             this.lastAccessToken = access_token;
             const data = {
               access_token,
@@ -1563,7 +1568,7 @@ var PrevioletSDK = (function (exports) {
             return this.__call('/__/auth/identity/' + provider + '/register', options).then(ret => {
               this.__checkError(vm, ret);
               if (trigger_login) {
-                return this.loginWithIdentityProvider(provider, access_token);
+                return vm.auth().loginWithIdentityProvider(provider, access_token);
               } else {
                 return ret;
               }
@@ -1793,18 +1798,7 @@ var PrevioletSDK = (function (exports) {
       return Object.assign({}, this.headers, {});
     }
     getRemoteConfig() {
-      const vm = this;
-      return this.functions().getRemoteConfig().then(config => {
-        if (typeof config == 'object') {
-          let merge = vm.options.defaultConfig;
-          Object.keys(config).forEach(key => {
-            merge[key] = config[key];
-          });
-          return merge;
-        } else {
-          return vm.options.defaultConfig;
-        }
-      });
+      return this.remoteConfig().get();
     }
     updateOptions(overrideOptions) {
       const vm = this;

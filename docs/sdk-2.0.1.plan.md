@@ -11,7 +11,7 @@ For an AI coding assistant or a developer working in `/Users/vioreldram/Work/pre
 |---|---|
 | w0 Preconditions and branch | Done |
 | w1 Guard tests for every public call | Done |
-| w2 Bug fixes | Not started |
+| w2 Bug fixes | Done |
 | w3 Simpler code (no behaviour change) | Not started |
 | w4 Lighter build and repository | Not started |
 | w5 Release (with the user) | Not started |
@@ -272,7 +272,8 @@ None needs a network.
 | Phase | Commit | Notes |
 |---|---|---|
 | w0 | `487d5e3` | Branch `fix/2.0.1` made from `v2` at `b0d6b1d`. One worktree; no other session working in this repository. `scripts/staging-check.mjs` left untracked. |
-| w1 | (this commit) | `test/calls.test.js`: 23 tests, all passing on unchanged `src/` at the first run, so every expected value is what v2 does. `npm test`: 90 passed (7 files). `npm run build` passed with no change to `dist/`. §2 step 1 walked: the five lines. 8 `// BUG` marks (B1, B2, B3, B4, B5, B7, B8, B9; the B3 mark covers the two `registerWithIdentityProvider` tests). B6 and B10 have no guard test: `generateRandomNumber` and the three empty methods are not in the call table. |
+| w1 | `0695872` | `test/calls.test.js`: 23 tests, all passing on unchanged `src/` at the first run, so every expected value is what v2 does. `npm test`: 90 passed (7 files). `npm run build` passed with no change to `dist/`. §2 step 1 walked: the five lines. 8 `// BUG` marks (B1, B2, B3, B4, B5, B7, B8, B9; the B3 mark covers the two `registerWithIdentityProvider` tests). B6 and B10 have no guard test: `generateRandomNumber` and the three empty methods are not in the call table. |
+| w2 | (this commit) | `test/fixes.test.js`: 11 tests (B3 has two), each named as in §5; all 11 failed on the w1 source (checked by stashing `src/`) and pass now. `npm test`: 101 passed (8 files). Guard tests changed: exactly the 8 marked `// BUG` (getDistinct, update on user, getOne, messages add/notify/get/delete, messages with no collection, remoteConfig().get, getRemoteConfig, registerWithIdentityProvider); no `// BUG` mark is left. CHANGELOG 2.0.1 entry added. `npm run build` passed. §2 step 1 walked: the five lines. |
 
 ### Differences from this plan
 
@@ -280,3 +281,8 @@ None needs a network.
 |---|---|---|
 | w0 | None. | |
 | w1 | Every test uses `tokenOverride: 'tk-test'` (a made-up string) except the three sign-in calls the table marks "no `tokenOverride`" (`loginWithIdentityProvider`, `registerWithIdentityProvider`, `loginAsGuest`). `getRemoteConfig` throws synchronously in v2, so its test checks `expect(() => ...).toThrow(TypeError)`. `update` on `user` uses the id `u1`. The `getRaw` query is `?_fields%5Bname%5D=1&x=1` (projection first, as v2 builds it). | The table leaves these details open. |
+| w2 | The B3 guard is one `it` inside a loop over `undefined` and `false`, so that one test now expects two different results (login after registering; registration only). | It was one test with one `// BUG` mark in w1. |
+| w2 | The `notify` guard now expects `from: null` in the body. | On a `tokenOverride` instance nobody is signed in, so `vm.sdk.currentUser` is `null` and is sent (it was `undefined`, which JSON drops). The signed-in case is in `fixes.test.js`. |
+| w2 | In B9, each of the four methods checks for a selected collection when it is called, not when `messages()` is called. | The methods read `vm.currentDatabase` at call time anyway; this keeps the check and the use together. |
+| w2 | `remoteConfig().get()` returns `{ ...defaultConfig }` (a copy) also when the answer is not an object, as Step 2.1 says; the B2 test checks both branches. | — |
+| w2 | The guard tests' header comment was reworded (it described the `// BUG` marks, now gone). | — |

@@ -321,7 +321,7 @@ export default class PrevioletSDK {
 
         registerWithIdentityProvider: (provider, email, access_token, trigger_login) => {
           access_token = access_token || this.lastAccessToken
-          trigger_login = trigger_login || true
+          trigger_login = trigger_login === undefined ? true : trigger_login
           this.lastAccessToken = access_token
 
           const data = {
@@ -339,7 +339,7 @@ export default class PrevioletSDK {
             this.__checkError(vm, ret)
 
             if (trigger_login) {
-              return this.loginWithIdentityProvider(provider, access_token)
+              return vm.auth().loginWithIdentityProvider(provider, access_token)
             } else {
               return ret
             }
@@ -633,20 +633,7 @@ export default class PrevioletSDK {
   }
 
   getRemoteConfig() {
-    const vm = this
-
-    return this.functions().getRemoteConfig().then(config => {
-      if (typeof config == 'object') {
-        let merge = vm.options.defaultConfig
-        Object.keys(config).forEach(key => {
-          merge[key] = config[key]
-        })
-
-        return merge
-      } else {
-        return vm.options.defaultConfig
-      }
-    })
+    return this.remoteConfig().get()
   }
 
   updateOptions(overrideOptions) {

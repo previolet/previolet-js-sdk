@@ -1,5 +1,5 @@
 // One test per public call: what it sends and what it returns, recorded by running the v2 (2.0.0) code.
-// These are the guard for w3, which changes structure only. `// BUG` marks behaviour that w2 fixes.
+// These are the guard for w3, which changes structure only. w2's fixes (B1-B5, B7-B9) changed eight of them.
 import { describe, expect, it } from 'vitest'
 import PrevioletSDK from '../src/index.js'
 
@@ -63,8 +63,7 @@ describe('db()', () => {
   it('getDistinct', async () => {
     const { sdk, last } = await make([{ result: ['a'] }])
     expect(await sdk.db().select('note').getDistinct('kind', { x: 1 })).toEqual(['a'])
-    // BUG: fixed in w2 (B7): params are not sent.
-    expect(last()).toEqual({ method: 'GET', path: '/note/kind/distinct', search: '', body: undefined })
+    expect(last()).toEqual({ method: 'GET', path: '/note/kind/distinct', search: '?x=1', body: undefined })
   })
 
   it('updateByFieldValue', async () => {
@@ -83,8 +82,7 @@ describe('db()', () => {
 
   it('update on user with no signed-in user', async () => {
     const { sdk, last } = await make([{ result: { update: 1, data: { _id: 'u1' } } }])
-    // BUG: fixed in w2 (B5): reading currentUser._id throws after a successful update.
-    await expect(sdk.db().select('user').update('u1', { t: 1 })).rejects.toThrow(TypeError)
+    expect(await sdk.db().select('user').update('u1', { t: 1 })).toEqual({ update: 1, data: { _id: 'u1' } })
     expect(last()).toEqual({ method: 'PUT', path: '/user/u1', search: '', body: { t: 1 } })
   })
 
@@ -93,8 +91,7 @@ describe('db()', () => {
     const params = { x: 1 }
     expect(await sdk.db().select('note').getOne(params)).toEqual({ _id: '1' })
     expect(last()).toEqual({ method: 'GET', path: '/note', search: '?x=1&_limit=1', body: undefined })
-    // BUG: fixed in w2 (B4): the caller's params get _limit.
-    expect(params).toEqual({ x: 1, _limit: 1 })
+    expect(params).toEqual({ x: 1 })
   })
 })
 
@@ -107,10 +104,9 @@ describe('db().messages()', () => {
     expect(last()).toEqual({ method: 'POST', path: '/__/message-stream', search: '', body: { database: 'note', record_id: 'r1', message: 'hello' } })
 
     expect(await messages.notify('r1', 'x@example.test', 'hi')).toEqual([])
-    // BUG: fixed in w2 (B8): `from` is missing.
     expect(last()).toEqual({
       method: 'POST', path: '/__/message-stream/note/r1/notify', search: '',
-      body: { database: 'note', record_id: 'r1', message: { content: ['hi'] }, to: { email: 'x@example.test' }, type: 'mention' },
+      body: { database: 'note', record_id: 'r1', message: { content: ['hi'] }, from: null, to: { email: 'x@example.test' }, type: 'mention' },
     })
 
     expect(await messages.get('r1', { _limit: 2 })).toEqual([])
@@ -122,10 +118,8 @@ describe('db().messages()', () => {
 
   it('with no collection selected', async () => {
     const { sdk, requests } = await make([{ result: [] }])
-    // BUG: fixed in w2 (B9): a rejected promise instead of the four methods.
     const messages = sdk.db().messages()
-    expect(messages).toBeInstanceOf(Promise)
-    await expect(messages).rejects.toThrow('Please select a database')
+    await expect(messages.add('r1', 'hello')).rejects.toThrow('Please select a database')
     expect(requests.length).toBe(0)
   })
 })
@@ -154,15 +148,13 @@ describe('functions(), storage(), remoteConfig()', () => {
     const { sdk, last } = await make([{ b: 2 }], { defaultConfig: { a: 1, b: 1 } })
     expect(await sdk.remoteConfig().get()).toEqual({ a: 1, b: 2 })
     expect(last()).toEqual({ method: 'GET', path: '/__/remote-config', search: '', body: undefined })
-    // BUG: fixed in w2 (B2): the defaults are changed.
-    expect(sdk.options.defaultConfig).toEqual({ a: 1, b: 2 })
+    expect(sdk.options.defaultConfig).toEqual({ a: 1, b: 1 })
   })
 
   it('getRemoteConfig', async () => {
     const { sdk, requests } = await make([{ b: 2 }], { defaultConfig: { a: 1, b: 1 } })
-    // BUG: fixed in w2 (B1): functions().getRemoteConfig does not exist.
-    expect(() => sdk.getRemoteConfig()).toThrow(TypeError)
-    expect(requests.length).toBe(0)
+    expect(await sdk.getRemoteConfig()).toEqual({ a: 1, b: 2 })
+    expect(requests).toEqual([{ method: 'GET', path: '/__/remote-config', search: '', body: undefined }])
   })
 })
 
@@ -188,11 +180,15 @@ describe('auth()', () => {
   for (const triggerLogin of [undefined, false]) {
     it(`registerWithIdentityProvider, 4th argument ${triggerLogin}`, async () => {
       const { sdk, requests } = await make([{ result: { ok: 1 } }, { result: { token: 'tk-x', auth: { _id: 'u1' } } }], { tokenOverride: false })
-      // BUG: fixed in w2 (B3): this.loginWithIdentityProvider does not exist, and `false` is ignored.
-      await expect(sdk.auth().registerWithIdentityProvider('google', 'x@example.test', 'at', triggerLogin)).rejects.toThrow(TypeError)
-      expect(requests).toEqual([
-        { method: 'POST', path: '/__/auth/identity/google/register', search: '', body: { access_token: 'at', email: 'x@example.test', role: 'admin' } },
-      ])
+      const result = await sdk.auth().registerWithIdentityProvider('google', 'x@example.test', 'at', triggerLogin)
+      const register = { method: 'POST', path: '/__/auth/identity/google/register', search: '', body: { access_token: 'at', email: 'x@example.test', role: 'admin' } }
+      if (triggerLogin === false) {
+        expect(result).toEqual({ result: { ok: 1 } })
+        expect(requests).toEqual([register])
+      } else {
+        expect(result).toEqual({ token: 'tk-x', auth: { _id: 'u1' } })
+        expect(requests).toEqual([register, { method: 'POST', path: '/__/auth/identity/google', search: '?access_token=at', body: undefined }])
+      }
     })
   }
 

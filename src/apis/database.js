@@ -75,8 +75,7 @@ export default class Database extends Base {
   }
 
   getOne(params) {
-    params = params || {}
-    params._limit = 1
+    params = { ...(params || {}), _limit: 1 }
 
     const options = {
       method: 'GET',
@@ -116,6 +115,7 @@ export default class Database extends Base {
 
       if (
         this.currentDatabase == 'user' && 
+        this.sdk.currentUser &&
         id == this.sdk.currentUser._id && 
         ret.result && 
         ret.result.update && 
@@ -162,14 +162,6 @@ export default class Database extends Base {
       this.__checkError(this, ret)
       return ret.result ? ret.result : ret
     })
-  }
-
-  fieldExists(name) {
-    // Implementation to follow
-  }
-
-  addField(params) {
-    // Implementation to follow
   }
 
   getFields(params) {
@@ -231,6 +223,7 @@ export default class Database extends Base {
   getDistinct(field, params) {
     const options = {
       method: 'GET',
+      params,
     }
 
     return this.__callDatabase(options, '/' + encodeURIComponent(field) + '/distinct').then(ret => {
@@ -242,12 +235,14 @@ export default class Database extends Base {
   messages() {
     const vm = this
 
-    if (null === vm.currentDatabase) {
-      return Promise.reject(new Error('Please select a database'))
-    }
+    const noDatabase = () => Promise.reject(new Error('Please select a database'))
 
     return {
       add(id, message) {
+        if (null === vm.currentDatabase) {
+          return noDatabase()
+        }
+
         if (! id) {
           return Promise.reject(new Error('Please specify a record Id'))
         }
@@ -267,6 +262,10 @@ export default class Database extends Base {
       },
 
       notify(id, email, message, type) {
+        if (null === vm.currentDatabase) {
+          return noDatabase()
+        }
+
         if (! id) {
           return Promise.reject(new Error('Please specify a record Id'))
         }
@@ -279,7 +278,7 @@ export default class Database extends Base {
           message: {
             content: [ message ],
           },
-          from: vm.currentUser,
+          from: vm.sdk.currentUser,
           to: {
             email,
           },
@@ -295,6 +294,10 @@ export default class Database extends Base {
       },
 
       get(id, params) {
+        if (null === vm.currentDatabase) {
+          return noDatabase()
+        }
+
         if (! id) {
           return Promise.reject(new Error('Please specify a record Id'))
         }
@@ -308,6 +311,10 @@ export default class Database extends Base {
       },
 
       delete(id) {
+        if (null === vm.currentDatabase) {
+          return noDatabase()
+        }
+
         if (! id) {
           return Promise.reject(new Error('Please specify a record Id'))
         }
@@ -319,10 +326,6 @@ export default class Database extends Base {
         return vm.__call(`/__/message-stream/${id}`, options).then(ret => ret.result)
       }
     }
-  }
-
-  getDistinctCount(field, params) {
-    // Implementation to follow
   }
 
   async *iterator(params, fieldProjection) {

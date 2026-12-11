@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.1
+
+Bug fixes carried over from 1.x. Nothing changes for code that worked.
+
+- `getRemoteConfig()` returns the merged remote config; it always threw a `TypeError`.
+- `remoteConfig().get()` returns a new object and leaves `options.defaultConfig` unchanged; it copied the server's values into the defaults.
+- `auth().registerWithIdentityProvider()` logs in after registering (it threw a `TypeError`), and `false` as the 4th argument now skips the login.
+- `db().getOne(params)` leaves the caller's `params` unchanged; it added `_limit` to them.
+- `db().select('user').update(...)` works with no signed-in user (every `tokenOverride` instance); it threw a `TypeError` after a successful update.
+- `browserIdentification.rnd` is drawn between 100000 and 999999, as meant; stored values are kept.
+- `db().getDistinct(field, params)` sends `params`; they were ignored.
+- `db().messages().notify(...)` sends the signed-in user as `from`; it was always missing.
+- `db().messages()` with no collection selected returns its four methods, each rejecting with "Please select a database"; it returned a rejected promise, so `messages().add(...)` threw a `TypeError`.
+- The empty `db().fieldExists()`, `db().addField()` and `db().getDistinctCount()` are removed; they did nothing and returned `undefined`.
+
 ## 2.0.0
 
 A major release: projects on `^1.x` get it only when they choose to. See "Upgrading from 1.x" in the README.

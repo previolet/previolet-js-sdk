@@ -12,16 +12,11 @@ export default class RemoteConfig extends Base {
     }
 
     return this.__call('/__/remote-config', options).then(config => {
+      // A new object each time: the defaults stay as they were given.
       if (typeof config == 'object') {
-        var merge_config = vm.sdk.options.defaultConfig
-
-        Object.keys(config).forEach(key => {
-          merge_config[key] = config[key]
-        })
-
-        return merge_config
+        return { ...vm.sdk.options.defaultConfig, ...config }
       } else {
-        return vm.sdk.options.defaultConfig
+        return { ...vm.sdk.options.defaultConfig }
       }
     })
   }

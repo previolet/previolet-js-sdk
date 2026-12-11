@@ -28,7 +28,7 @@ export function generateRandomNumber(from, to) {
   from = from || 100
   to = to || 999
 
-  return Math.floor((Math.random() * to) + from)
+  return Math.floor(Math.random() * (to - from + 1)) + from
 }
 
 export function urlSerializeObject(obj, prefix) {
